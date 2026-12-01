@@ -77,7 +77,8 @@ import * as binary from 'seroval/binary';
 | Function | Returns | Guide |
 | --- | --- | --- |
 | `binary.serialize(value, options)` | stop function | [Serializing](./binary-mode.md#serializing) |
-| `binary.deserialize(options)` | `Promise<{ value }>` | [Deserializing](./binary-mode.md#deserializing) |
+| `binary.deserialize(options)` | `Promise<{ value, pending }>` | [Deserializing](./binary-mode.md#deserializing) |
+| `binary.createDeserializer(options)` | session | [Sharing references](./binary-mode.md#sharing-references-between-payloads) |
 | `binary.createReferenceMap()` | `ReferenceMap` | [Sharing references](./binary-mode.md#sharing-references-between-payloads) |
 
 `binary.serialize` options:

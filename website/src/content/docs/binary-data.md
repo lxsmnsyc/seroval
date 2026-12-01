@@ -70,8 +70,8 @@ Details:
 
 [Binary mode](./binary-mode.md) sends a buffer's bytes as they are, without base64. Its rules differ:
 
-- Views always share their buffer. There is no `compactArrayBufferViews` option.
-- `maxBase64Length` does not apply, and an `ArrayBuffer` has no size limit.
+- `compactArrayBufferViews` works as in the other modes.
+- `maxBase64Length` does not apply. `maxArrayBufferLength` limits an `ArrayBuffer` instead ([SRV027](./errors/SRV027.md)).
 - Typed arrays longer than 1,000,000 elements, and `DataView`s longer than 1,000,000 bytes, are rejected on both sides.
 
 ## Related
