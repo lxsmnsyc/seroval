@@ -15,7 +15,11 @@ function convertHeaders(instance: Headers): HeadersEntries {
   return items;
 }
 
-const HeadersPlugin = /* @__PURE__ */ createPlugin<Headers, { value: SerovalNode }>({
+const HeadersPlugin = /* @__PURE__ */ createPlugin<
+  Headers,
+  { value: SerovalNode },
+  { value: HeadersEntries }
+>({
   tag: 'seroval-plugins/web/Headers',
   skipPlainObjects: true,
   test(value) {
@@ -53,6 +57,15 @@ const HeadersPlugin = /* @__PURE__ */ createPlugin<Headers, { value: SerovalNode
         'value',
       ),
     );
+  },
+  binary: {
+    serialize(value) {
+      return { value: convertHeaders(value) };
+    },
+    validate: { value: isHeadersInit },
+    deserialize(data) {
+      return new Headers(copyEntries(data.value));
+    },
   },
 });
 

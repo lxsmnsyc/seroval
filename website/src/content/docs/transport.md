@@ -15,6 +15,7 @@ npm install seroval @seroval/transport
 | `@seroval/transport` | Everything in `@seroval/transport/read` and `@seroval/transport/write`. |
 | `@seroval/transport/write` | [Writers](./transport/reference.md#the-writer): `createJSONWriter`, `createJSWriter`, `toJSONStream`, `toJSStream`. |
 | `@seroval/transport/read` | [Readers](./transport/reference.md#the-reader): `createJSONReader`, `createJSReader`, `fromJSONStream`, `fromJSStream`. |
+| `@seroval/transport/binary` | The [binary format](#binary-format): `createBinaryWriter`, `createBinaryReader`, `toBinaryStream`, `fromBinaryStream`. |
 | `@seroval/transport/web` | [Web streams](#over-fetch) and [form data](#files-in-a-request): `toWebStream`, `fromWebStream`, `toResponse`, `fromResponse`, `toFormData`, `fromFormData`, `toFormRequest`, `fromFormRequest`. |
 | `@seroval/transport/node` | [Node streams](#over-node-streams): `toNodeStream`, `fromNodeStream`. |
 | `@seroval/transport/frame` | [Frames](./transport/protocol.md#frames): `encodeFrame`, `createFrameDecoder`. |
@@ -192,6 +193,43 @@ const reader = createJSReader({ scopeId: 'page' });
 ```
 
 `toJSStream` and `fromJSStream` send one value. The code declares `$R` on `self`. Node does not define `self`, so read this format in a browser or a worker.
+
+## Binary format
+
+`createBinaryWriter` and `createBinaryReader` send each value in [binary mode](./binary-mode.md) instead of JSON nodes. The data of each message is a `Uint8Array`, and `toWebStream`, `toNodeStream` and `encodeFrame` put those bytes in the frame as they are, without JSON. Byte values, such as typed arrays and files from plugins, are not encoded as base64, and the reader never runs code from the messages. This format needs seroval 1.9 or later.
+
+```js
+// server
+import { createBinaryWriter } from '@seroval/transport/binary';
+import { toResponse } from '@seroval/transport/web';
+
+return toResponse((sink) => {
+  const writer = createBinaryWriter(sink);
+  writer.write('image', { name: 'cat.png', bytes: fetchBytes() });
+  writer.flush();
+  return writer;
+});
+
+// client
+import { createBinaryReader } from '@seroval/transport/binary';
+import { fromResponse } from '@seroval/transport/web';
+
+const reader = createBinaryReader();
+void fromResponse(await fetch('/api'), reader);
+const image = await reader.get('image');
+```
+
+`createBinaryWriter` takes the options of [`binary.serialize`](./binary-mode.md), such as `plugins` and `depthLimit`, and the [writer options](./transport/reference.md#the-writer). `createBinaryReader` takes the options of [`binary.createDeserializer`](./binary-mode.md#payloads-that-stream-at-once), such as `plugins`, `maxArrayBufferLength` and `maxArrayLength`, and the [reader options](./transport/reference.md#the-reader) `maxKeys` and `sharedRefs`. It also takes:
+
+| Option | Description |
+| --- | --- |
+| `onError(error, key)` | Receives an error that stopped a value after its message was read, such as a plugin whose `deserialize` failed, or bytes that end inside the value. The value and what still waits in it fail with that error. |
+
+The reader decodes each message before `push` returns, and `push` throws on bytes that do not decode, as it does on a malformed JSON message. `toBinaryStream` and `fromBinaryStream` send one value.
+
+`sharedRefs` works as in [References](#references), with one difference: each value fails on its own. A value that fails or that the reader cancels fails what waits in it right away, and a later value can still refer to the objects it sent.
+
+For `postMessage`, pass the bytes as they are. A WebSocket can send each message with `encodeFrame`, as in [Frames](./transport/protocol.md#frames), since JSON cannot hold the bytes.
 
 ## Related
 

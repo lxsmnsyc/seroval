@@ -4,13 +4,18 @@ import { build } from 'esbuild';
 import { describe, expect, it } from 'vitest';
 import {
   SerovalAbortedError,
+  SerovalArrayBufferLimitError,
+  SerovalArrayLengthLimitError,
   SerovalBase64LimitError,
   SerovalConflictedNodeIdError,
   SerovalDepthLimitError,
   SerovalDeserializationError,
   SerovalError,
   SerovalLiveStreamError,
+  SerovalMalformedBinarySourceError,
+  SerovalMalformedBinaryTypeError,
   SerovalMalformedNodeError,
+  SerovalMissingBinaryRefError,
   SerovalMissingInstanceError,
   SerovalMissingPluginError,
   SerovalMissingReferenceError,
@@ -21,6 +26,8 @@ import {
   SerovalSerializationError,
   SerovalStreamConsumedError,
   SerovalStreamOutputError,
+  SerovalUnexpectedBinaryTypeError,
+  SerovalUnknownBinaryTypeError,
   SerovalUnknownTypedArrayError,
   SerovalUnsupportedNodeError,
   SerovalUnsupportedTypeError,
@@ -62,6 +69,17 @@ const CASES: [string, () => SerovalError, string][] = [
   ['SerovalStreamConsumedError', () => new SerovalStreamConsumedError(), 'SRV017'],
   ['SerovalStreamOutputError', () => new SerovalStreamOutputError(), 'SRV018'],
   ['SerovalBase64LimitError', () => new SerovalBase64LimitError(5), 'SRV020'],
+  ['SerovalMalformedBinarySourceError', () => new SerovalMalformedBinarySourceError(), 'SRV021'],
+  ['SerovalMalformedBinaryTypeError', () => new SerovalMalformedBinaryTypeError(3), 'SRV022'],
+  ['SerovalUnknownBinaryTypeError', () => new SerovalUnknownBinaryTypeError(200), 'SRV023'],
+  [
+    'SerovalUnexpectedBinaryTypeError',
+    () => new SerovalUnexpectedBinaryTypeError(7, 18, 27),
+    'SRV024',
+  ],
+  ['SerovalMissingBinaryRefError', () => new SerovalMissingBinaryRefError(42), 'SRV025'],
+  ['SerovalArrayBufferLimitError', () => new SerovalArrayBufferLimitError(3), 'SRV027'],
+  ['SerovalArrayLengthLimitError', () => new SerovalArrayLengthLimitError(3), 'SRV028'],
 ];
 
 describe('SerovalError classes', () => {

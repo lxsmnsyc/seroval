@@ -1,5 +1,6 @@
 /// <reference types="tsdown" />
 
+import { NODE_TYPE_NAME, type SerovalBinaryType } from '../binary/nodes';
 import { serializeString } from './string';
 
 // The catalog of every error that seroval and seroval-plugins throw.
@@ -7,8 +8,6 @@ import { serializeString } from './string';
 // Codes are append-only. A new error takes the next number that was never
 // used. Never change the code of an entry and never reuse one. When an error
 // is removed, delete its entry and leave its number unused.
-//
-// Binary mode adds its own errors after the last code here.
 
 export type SerovalErrorStep = 'parse' | 'serialize' | 'deserialize';
 
@@ -42,6 +41,15 @@ export const ERROR_CODES = {
   StreamOutputUnavailable: 'SRV018',
   InvalidMaxBase64Length: 'SRV019',
   Base64LengthLimit: 'SRV020',
+  // Binary mode, in the order of its old `specific` numbers.
+  MalformedBinarySource: 'SRV021',
+  MalformedBinaryType: 'SRV022',
+  UnknownBinaryType: 'SRV023',
+  UnexpectedBinaryType: 'SRV024',
+  MissingBinaryRef: 'SRV025',
+  InvalidBinaryLimit: 'SRV026',
+  ArrayBufferLengthLimit: 'SRV027',
+  ArrayLengthLimit: 'SRV028',
 } as const;
 
 export type ErrorName = keyof typeof ERROR_CODES;
@@ -55,7 +63,7 @@ export interface CatalogDetails {
   SRV004: { tag: string };
   SRV005: { value: unknown };
   SRV006: { id: string };
-  SRV007: { name: string };
+  SRV007: { name?: string };
   SRV008: { nodeType?: number; nodeId?: number; detail?: string };
   SRV009: { nodeId: number };
   SRV010: { limit: number };
@@ -69,6 +77,14 @@ export interface CatalogDetails {
   SRV018: Record<never, never>;
   SRV019: { value: unknown };
   SRV020: { limit: number };
+  SRV021: Record<never, never>;
+  SRV022: { binaryType: number };
+  SRV023: { binaryType: number };
+  SRV024: { from: number; expected: number; received: number };
+  SRV025: { ref: number };
+  SRV026: { option: string; value: unknown };
+  SRV027: { limit: number };
+  SRV028: { limit: number };
 }
 
 export interface CatalogEntry<C extends ErrorCode = ErrorCode> {
@@ -124,6 +140,11 @@ function describeNode(
 
 function describeValue(value: unknown): string {
   return Object.prototype.toString.call(value);
+}
+
+function describeBinaryType(binaryType: number): string {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an unknown number reads as undefined.
+  return NODE_TYPE_NAME[binaryType as SerovalBinaryType] ?? String(binaryType);
 }
 
 function describeCause(type: string, cause: unknown): string {
@@ -206,8 +227,8 @@ There are few workarounds for this problem:
     SRV007: defineEntry(
       'SRV007',
       'SerovalUnknownTypedArrayError',
-      'A typed array name is unknown',
-      ({ name }) => 'Unknown TypedArray "' + name + '"',
+      'A typed array has a type that seroval does not know',
+      ({ name }) => (name ? 'Unknown TypedArray "' + name + '"' : 'Unknown TypedArray detected'),
     ),
     SRV008: defineEntry(
       'SRV008',
@@ -299,6 +320,63 @@ There are few workarounds for this problem:
       'SerovalBase64LimitError',
       'An ArrayBuffer is larger than maxBase64Length',
       ({ limit }) => 'ArrayBuffer exceeds maxBase64Length (' + limit + ')',
+    ),
+    SRV021: defineEntry(
+      'SRV021',
+      'SerovalMalformedBinarySourceError',
+      'The binary input is incomplete or has extra bytes',
+      () => 'Malformed binary source detected.',
+    ),
+    SRV022: defineEntry(
+      'SRV022',
+      'SerovalMalformedBinaryTypeError',
+      'A binary node has the wrong shape',
+      ({ binaryType }) =>
+        'Malformed binary type detected. (type: ' + describeBinaryType(binaryType) + ')',
+    ),
+    SRV023: defineEntry(
+      'SRV023',
+      'SerovalUnknownBinaryTypeError',
+      'A binary node has a type that is not known',
+      ({ binaryType }) => 'Unknown binary type detected. (type: ' + binaryType + ')',
+    ),
+    SRV024: defineEntry(
+      'SRV024',
+      'SerovalUnexpectedBinaryTypeError',
+      'A binary node is followed by a node of the wrong type',
+      ({ from, expected, received }) =>
+        'Unexpected binary type from type ' +
+        describeBinaryType(from) +
+        '. (expected: ' +
+        describeBinaryType(expected) +
+        ', received: ' +
+        describeBinaryType(received) +
+        ')',
+    ),
+    SRV025: defineEntry(
+      'SRV025',
+      'SerovalMissingBinaryRefError',
+      'A binary node refers to a value that was not declared',
+      ({ ref }) => 'Missing binary ref detected. (ref: ' + ref + ')',
+    ),
+    SRV026: defineEntry(
+      'SRV026',
+      'RangeError',
+      'A binary limit option is invalid',
+      ({ option, value }) =>
+        option + ' must be a non-negative safe integer, received ' + describeValue(value),
+    ),
+    SRV027: defineEntry(
+      'SRV027',
+      'SerovalArrayBufferLimitError',
+      'An ArrayBuffer is larger than maxArrayBufferLength',
+      ({ limit }) => 'ArrayBuffer exceeds maxArrayBufferLength (' + limit + ')',
+    ),
+    SRV028: defineEntry(
+      'SRV028',
+      'SerovalArrayLengthLimitError',
+      'An array is longer than maxArrayLength',
+      ({ limit }) => 'Array exceeds maxArrayLength (' + limit + ')',
     ),
   };
 }

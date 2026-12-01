@@ -151,14 +151,14 @@ const MALFORMED: MalformedCase[] = [
   },
   {
     name: 'a typed array over a value that is not a buffer',
-    node: { t: 15, i: 0, c: 'Int8Array', f: { t: 0, s: 1 }, b: 0, l: 0 },
+    node: { t: 15, i: 0, s: 1, f: { t: 0, s: 1 }, b: 0, l: 0 },
     nodeId: 0,
     nodeType: 15,
     detail: 'buffer must be an ArrayBuffer',
   },
   {
     name: 'a typed array with an offset past its buffer',
-    node: { t: 15, i: 0, c: 'Int8Array', f: { t: 19, i: 1, s: '' }, b: 5, l: 0 },
+    node: { t: 15, i: 0, s: 1, f: { t: 19, i: 1, s: '' }, b: 5, l: 0 },
     nodeId: 0,
     nodeType: 15,
     detail: 'byte offset is out of range',

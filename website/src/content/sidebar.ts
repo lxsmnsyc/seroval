@@ -20,6 +20,7 @@ export const SIDEBAR: SidebarSection[] = [
       'cross-reference',
       'streaming',
       'streams-and-iterables',
+      'binary-mode',
       'isomorphic-references',
       'binary-data',
     ],
@@ -41,7 +42,7 @@ export const SIDEBAR: SidebarSection[] = [
   },
   {
     title: 'Reference',
-    pages: ['api', 'compatibility', 'errors', 'security'],
+    pages: ['api', 'binary-format', 'compatibility', 'errors', 'security'],
   },
   {
     title: 'Migration',
@@ -71,6 +72,14 @@ export const SIDEBAR: SidebarSection[] = [
       'errors/SRV018',
       'errors/SRV019',
       'errors/SRV020',
+      'errors/SRV021',
+      'errors/SRV022',
+      'errors/SRV023',
+      'errors/SRV024',
+      'errors/SRV025',
+      'errors/SRV026',
+      'errors/SRV027',
+      'errors/SRV028',
     ],
   },
 ];

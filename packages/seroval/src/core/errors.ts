@@ -263,7 +263,11 @@ export class SerovalMissingReferenceForIdError extends SerovalError {
 }
 
 export class SerovalUnknownTypedArrayError extends SerovalError {
-  constructor(name: string) {
+  /**
+   * `name` is optional. The parsers find the type by `instanceof` and do not
+   * read a name from the value, so they leave it out.
+   */
+  constructor(name?: string) {
     super('', undefined, createInit(ERROR_CODES.UnknownTypedArray, { name }));
     this.name = 'SerovalUnknownTypedArrayError';
   }
@@ -297,11 +301,9 @@ export class SerovalMalformedNodeError extends SerovalError {
 
 export class SerovalConflictedNodeIdError extends SerovalError {
   constructor(node: SerovalNode) {
-    super(
-      '',
-      undefined,
-      createInit(ERROR_CODES.ConflictedNodeId, { nodeId: node.i }, { nodeId: node.i }),
-    );
+    // Only nodes with an id can conflict, so `i` is a number here.
+    const nodeId = node.i!;
+    super('', undefined, createInit(ERROR_CODES.ConflictedNodeId, { nodeId }, { nodeId }));
     this.name = 'SerovalConflictedNodeIdError';
   }
 }
@@ -345,5 +347,58 @@ export class SerovalBase64LimitError extends SerovalError {
   constructor(limit: number) {
     super('', undefined, createInit(ERROR_CODES.Base64LengthLimit, { limit }, { limit }));
     this.name = 'SerovalBase64LimitError';
+  }
+}
+
+export class SerovalMalformedBinarySourceError extends SerovalError {
+  constructor() {
+    super('', undefined, createInit(ERROR_CODES.MalformedBinarySource, {}));
+    this.name = 'SerovalMalformedBinarySourceError';
+  }
+}
+
+export class SerovalMalformedBinaryTypeError extends SerovalError {
+  constructor(binaryType: number) {
+    super('', undefined, createInit(ERROR_CODES.MalformedBinaryType, { binaryType }));
+    this.name = 'SerovalMalformedBinaryTypeError';
+  }
+}
+
+export class SerovalUnknownBinaryTypeError extends SerovalError {
+  constructor(binaryType: number) {
+    super('', undefined, createInit(ERROR_CODES.UnknownBinaryType, { binaryType }));
+    this.name = 'SerovalUnknownBinaryTypeError';
+  }
+}
+
+export class SerovalUnexpectedBinaryTypeError extends SerovalError {
+  constructor(from: number, expected: number, received: number) {
+    super(
+      '',
+      undefined,
+      createInit(ERROR_CODES.UnexpectedBinaryType, { from, expected, received }),
+    );
+    this.name = 'SerovalUnexpectedBinaryTypeError';
+  }
+}
+
+export class SerovalMissingBinaryRefError extends SerovalError {
+  constructor(ref: number) {
+    super('', undefined, createInit(ERROR_CODES.MissingBinaryRef, { ref }));
+    this.name = 'SerovalMissingBinaryRefError';
+  }
+}
+
+export class SerovalArrayBufferLimitError extends SerovalError {
+  constructor(limit: number) {
+    super('', undefined, createInit(ERROR_CODES.ArrayBufferLengthLimit, { limit }, { limit }));
+    this.name = 'SerovalArrayBufferLimitError';
+  }
+}
+
+export class SerovalArrayLengthLimitError extends SerovalError {
+  constructor(limit: number) {
+    super('', undefined, createInit(ERROR_CODES.ArrayLengthLimit, { limit }, { limit }));
+    this.name = 'SerovalArrayLengthLimitError';
   }
 }

@@ -33,6 +33,14 @@ const RENDER: { [C in ErrorCode]: () => string } = {
   SRV018: () => getDevMessage('SRV018', {}),
   SRV019: () => getDevMessage('SRV019', { value: -1 }),
   SRV020: () => getDevMessage('SRV020', { limit: 5 }),
+  SRV021: () => getDevMessage('SRV021', {}),
+  SRV022: () => getDevMessage('SRV022', { binaryType: 3 }),
+  SRV023: () => getDevMessage('SRV023', { binaryType: 200 }),
+  SRV024: () => getDevMessage('SRV024', { from: 7, expected: 18, received: 27 }),
+  SRV025: () => getDevMessage('SRV025', { ref: 42 }),
+  SRV026: () => getDevMessage('SRV026', { option: 'maxArrayLength', value: -1 }),
+  SRV027: () => getDevMessage('SRV027', { limit: 3 }),
+  SRV028: () => getDevMessage('SRV028', { limit: 3 }),
 };
 
 describe('error catalog', () => {
@@ -46,7 +54,7 @@ describe('error catalog', () => {
     expect(new Set(CODES).size).toBe(CODES.length);
   });
 
-  it('numbers codes in strictly increasing order up to SRV020', () => {
+  it('numbers codes in strictly increasing order up to SRV028', () => {
     // A removed code leaves its number unused, so gaps are allowed.
     let previous = 0;
     for (const code of CODES) {
@@ -54,19 +62,23 @@ describe('error catalog', () => {
       expect(value).toBeGreaterThan(previous);
       previous = value;
     }
-    expect(CODES[CODES.length - 1]).toBe('SRV020');
+    expect(CODES[CODES.length - 1]).toBe('SRV028');
   });
 
-  it('has one entry per code with a unique name', () => {
+  it('has one entry per code with a unique seroval class', () => {
+    // Option mistakes share a standard class such as `RangeError`. Every
+    // seroval class belongs to one code.
     const names = new Set<string>();
     for (const code of CODES) {
       const entry = getCatalogEntry(code);
       expect(entry).toBeDefined();
       expect(entry!.code).toBe(code);
       expect(entry!.title.length).toBeGreaterThan(0);
-      names.add(entry!.name);
+      if (entry!.name.startsWith('Seroval')) {
+        expect(names.has(entry!.name), code).toBe(false);
+        names.add(entry!.name);
+      }
     }
-    expect(names.size).toBe(CODES.length);
   });
 
   it('keeps the old specific numbers as the first 13 codes', () => {

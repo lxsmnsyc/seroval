@@ -30,6 +30,8 @@ Each function wraps any error it meets in one of three errors, by the step that 
 
 A wrapper takes the code of the seroval error it wraps, so `code` says what went wrong. A wrapper around any other error has the generic code of its step: [SRV014](./errors/SRV014.md), [SRV015](./errors/SRV015.md) or [SRV016](./errors/SRV016.md).
 
+[Binary mode](./binary-mode.md) does not wrap errors. `binary.serialize` and `binary.deserialize` pass the error itself to `onError`, and `binary.deserialize` rejects with it.
+
 ```js
 import {
   SerovalError,
@@ -73,6 +75,26 @@ try {
 
 A number in `path` is an array index, and a string is a property key. The production message leaves the path out, because it may contain keys from the data. Read `error.path` instead.
 
+## Binary mode errors
+
+`binary.deserialize` reports these when its input is invalid. See [Untrusted input](./binary-mode.md#untrusted-input) and the [validation rules](./binary-format.md#validation).
+
+| Code | Error | Cause |
+| --- | --- | --- |
+| [SRV021](./errors/SRV021.md) | `SerovalMalformedBinarySourceError` | The input ended too early, or has bytes after its end. |
+| [SRV022](./errors/SRV022.md) | `SerovalMalformedBinaryTypeError` | A node is invalid. |
+| [SRV023](./errors/SRV023.md) | `SerovalUnknownBinaryTypeError` | A node has an unknown type byte. |
+| [SRV024](./errors/SRV024.md) | `SerovalUnexpectedBinaryTypeError` | A node refers to a value of the wrong node type. |
+| [SRV025](./errors/SRV025.md) | `SerovalMissingBinaryRefError` | A node refers to an id that has no value. |
+| [SRV026](./errors/SRV026.md) | `RangeError` | `maxArrayBufferLength` or `maxArrayLength` is not a non-negative safe integer. |
+| [SRV027](./errors/SRV027.md) | `SerovalArrayBufferLimitError` | An `ArrayBuffer` is larger than `maxArrayBufferLength`. |
+| [SRV028](./errors/SRV028.md) | `SerovalArrayLengthLimitError` | An array is longer than `maxArrayLength`. |
+
+Binary mode also uses errors from the [codes](#codes) below:
+
+- `binary.serialize` reports `SerovalUnsupportedTypeError` and `SerovalDepthLimitError`.
+- `binary.deserialize` reports `SerovalMissingPluginError` and `SerovalMissingReferenceForIdError`.
+
 ## Messages in production
 
 In the production build, each message is one line with the code, the step and the link to the page of the code:
@@ -113,7 +135,7 @@ The types `ErrorCode`, `ErrorName`, `SerovalErrorStep`, `CatalogEntry` and `Sero
 | [SRV004](./errors/SRV004.md) | `SerovalMissingInstanceError` | A required instance is missing. |
 | [SRV005](./errors/SRV005.md) | `SerovalMissingReferenceError` | A reference is missing (deprecated). |
 | [SRV006](./errors/SRV006.md) | `SerovalMissingReferenceForIdError` | A reference id is missing. |
-| [SRV007](./errors/SRV007.md) | `SerovalUnknownTypedArrayError` | A typed array name is unknown. |
+| [SRV007](./errors/SRV007.md) | `SerovalUnknownTypedArrayError` | A typed array has a type that seroval does not know. |
 | [SRV008](./errors/SRV008.md) | `SerovalMalformedNodeError` | A node has the wrong shape. |
 | [SRV009](./errors/SRV009.md) | `SerovalConflictedNodeIdError` | Two nodes have the same id. |
 | [SRV010](./errors/SRV010.md) | `SerovalDepthLimitError` | The depth limit was reached. |
@@ -127,6 +149,14 @@ The types `ErrorCode`, `ErrorName`, `SerovalErrorStep`, `CatalogEntry` and `Sero
 | [SRV018](./errors/SRV018.md) | `SerovalStreamOutputError` | The stream parser has no output callback. |
 | [SRV019](./errors/SRV019.md) | `RangeError` | The maxBase64Length option is invalid. |
 | [SRV020](./errors/SRV020.md) | `SerovalBase64LimitError` | An ArrayBuffer is larger than maxBase64Length. |
+| [SRV021](./errors/SRV021.md) | `SerovalMalformedBinarySourceError` | The binary input is incomplete or has extra bytes. |
+| [SRV022](./errors/SRV022.md) | `SerovalMalformedBinaryTypeError` | A binary node has the wrong shape. |
+| [SRV023](./errors/SRV023.md) | `SerovalUnknownBinaryTypeError` | A binary node has a type that is not known. |
+| [SRV024](./errors/SRV024.md) | `SerovalUnexpectedBinaryTypeError` | A binary node is followed by a node of the wrong type. |
+| [SRV025](./errors/SRV025.md) | `SerovalMissingBinaryRefError` | A binary node refers to a value that was not declared. |
+| [SRV026](./errors/SRV026.md) | `RangeError` | A binary limit option is invalid. |
+| [SRV027](./errors/SRV027.md) | `SerovalArrayBufferLimitError` | An ArrayBuffer is larger than maxArrayBufferLength. |
+| [SRV028](./errors/SRV028.md) | `SerovalArrayLengthLimitError` | An array is longer than maxArrayLength. |
 
 ## Related
 

@@ -8,7 +8,7 @@ type: reference
 
 | Message | Meaning |
 | --- | --- |
-| `[0, key, data]` | The next piece of a value. The first one for a key starts it. `data` is a `SerovalNode` in JSON format, and code in the code format. |
+| `[0, key, data]` | The next piece of a value. The first one for a key starts it. `data` is a `SerovalNode` in JSON format, code in the code format, and a `Uint8Array` in the [binary format](../transport.md#binary-format). |
 | `[1, key]` | The value and everything in it settled. |
 | `[2, key]` | The writer failed or cancelled the value. |
 
@@ -19,6 +19,8 @@ type: reference
 ```
 
 The header is the one that SolidStart uses for server functions, but the data is a transport message, so a SolidStart reader cannot read these frames.
+
+A data message of the binary format is not JSON. Its frame data is a zero byte, the size of the key in UTF-8 as a big-endian 32-bit integer, the key, and then the bytes of the message. JSON never starts with a zero byte, so one decoder reads both kinds of frames.
 
 ## Frames
 
