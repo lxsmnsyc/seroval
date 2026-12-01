@@ -607,7 +607,10 @@ function serializeDate(ctx: SerializerContext, value: Date) {
 
 function serializeError(ctx: SerializerContext, value: Error) {
   const id = createID(ctx, value);
-  const message = serialize(ctx, value.message);
+  // The message can be any value. The decoder takes only a string, so it is
+  // converted here, as the JSON modes do.
+  // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- `message` can be reassigned to any value.
+  const message = serialize(ctx, '' + value.message);
   const writer = writeNode(ctx, SerovalBinaryType.Error, id, BYTE + UINT);
   writeByte(writer, getErrorConstructor(value));
   writeUint(writer, message);
@@ -787,7 +790,8 @@ function serializeRegExp(ctx: SerializerContext, value: RegExp) {
 
 function serializeAggregateError(ctx: SerializerContext, value: AggregateError) {
   const id = createID(ctx, value);
-  const message = serialize(ctx, value.message);
+  // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- `message` can be reassigned to any value.
+  const message = serialize(ctx, '' + value.message);
   writeRefNode(ctx, SerovalBinaryType.AggregateError, id, message);
   serializeErrorProperties(ctx, id, value);
   return id;
