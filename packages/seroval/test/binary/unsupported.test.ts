@@ -39,6 +39,14 @@ describe('binary unsupported values', () => {
     expect(String(error)).toContain('Depth limit');
   });
 
+  // The JSON modes treat a zero limit as the default.
+  it('treats depthLimit 0 as the default', async () => {
+    const { value } = await roundtrip<Record<string, unknown>>(makeDeepObject(2), {
+      serialize: { depthLimit: 0 },
+    });
+    expect(value.next).toBeDefined();
+  });
+
   it('allows structures within the depth limit', async () => {
     const { value } = await roundtrip<Record<string, unknown>>(makeDeepObject(2), {
       serialize: { depthLimit: 10 },
