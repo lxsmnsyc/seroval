@@ -235,6 +235,17 @@ describe('iterator factory instance key validation', () => {
     expectMalformed(json);
   });
 
+  it('rejects an async iterator under the sync iterator symbol', async () => {
+    const json = await toJSONAsync({
+      // oxlint-disable-next-line typescript/require-await -- the generator must be async to use a Stream source.
+      async *[Symbol.asyncIterator](): AsyncGenerator<number> {
+        yield 1;
+      },
+    });
+    moveIteratorKey(json, toJSON(Symbol.iterator).t);
+    expectMalformed(json);
+  });
+
   it('still decodes iterators under their own symbols', () => {
     const value = fromJSON<Iterable<number>>(
       toJSON({
