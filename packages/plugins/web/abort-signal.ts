@@ -83,8 +83,9 @@ const AbortControllerFactoryPlugin = /* @__PURE__ */ createPlugin<
     deserialize() {
       // Binary mode never sends this factory. Returning the raw function would
       // hand an untrusted payload a callable gadget, as in `deserialize` above.
-      throw new Error(
-        'seroval-plugins/web/AbortControllerFactoryPlugin cannot be deserialized directly.',
+      throw new SerovalMalformedNodeError(
+        undefined,
+        'AbortControllerFactoryPlugin cannot be deserialized directly',
       );
     },
   },

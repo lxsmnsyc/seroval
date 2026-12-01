@@ -13,8 +13,11 @@ import {
   TYPED_ARRAY_CONSTRUCTOR,
   type TypedArrayTag,
 } from '../core/constants';
+import { ERROR_CODES, getDevMessage, getProdMessage } from '../core/error-catalog';
 import { PROMISE_CONSTRUCTOR, type PromiseConstructorResolver } from '../core/constructors';
 import {
+  SerovalArrayBufferLimitError,
+  SerovalArrayLengthLimitError,
   SerovalMalformedBinarySourceError,
   SerovalMalformedBinaryTypeError,
   SerovalMissingBinaryRefError,
@@ -203,17 +206,26 @@ export interface DeserializerContext {
 
 const EMPTY_BYTES = new Uint8Array(0);
 
+// An invalid option is a mistake in how the API is called, so it stays a
+// standard error that carries its catalog code.
+function assertLimitOption(option: string, value: number): void {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    const error = new RangeError(
+      import.meta.env.PROD
+        ? getProdMessage(ERROR_CODES.InvalidBinaryLimit)
+        : getDevMessage(ERROR_CODES.InvalidBinaryLimit, { option, value }),
+    );
+    throw Object.assign(error, { code: ERROR_CODES.InvalidBinaryLimit });
+  }
+}
+
 export function createDeserializerContext(
   options: DeserializerContextOptions,
 ): DeserializerContext {
   const maxArrayBufferLength = options.maxArrayBufferLength ?? DEFAULT_MAX_ARRAY_BUFFER_LENGTH;
-  if (!Number.isSafeInteger(maxArrayBufferLength) || maxArrayBufferLength < 0) {
-    throw new RangeError('maxArrayBufferLength must be a non-negative safe integer');
-  }
+  assertLimitOption('maxArrayBufferLength', maxArrayBufferLength);
   const maxArrayLength = options.maxArrayLength ?? DEFAULT_MAX_ARRAY_LENGTH;
-  if (!Number.isSafeInteger(maxArrayLength) || maxArrayLength < 0) {
-    throw new RangeError('maxArrayLength must be a non-negative safe integer');
-  }
+  assertLimitOption('maxArrayLength', maxArrayLength);
   return {
     read: options.read,
     onError: options.onError,
@@ -656,7 +668,7 @@ function deserializePending(ctx: DeserializerContext) {
     // array takes its declared length, so holes draw on a payload budget.
     const holes = entry.length - amount;
     if (holes > ctx.arrayHoles) {
-      throw new RangeError('Array exceeds maxArrayLength (' + ctx.maxArrayLength + ')');
+      throw new SerovalArrayLengthLimitError(ctx.maxArrayLength);
     }
     if (holes > 0) {
       ctx.arrayHoles -= holes;
@@ -937,7 +949,7 @@ function deserializeArray(ctx: DeserializerContext) {
   const id = deserializeId(ctx, SerovalBinaryType.Array);
   const length = deserializeUint(ctx);
   if (length > ctx.maxArrayLength) {
-    throw new RangeError('Array exceeds maxArrayLength (' + ctx.maxArrayLength + ')');
+    throw new SerovalArrayLengthLimitError(ctx.maxArrayLength);
   }
   createPending(ctx, id, length);
   // `new Array(length)` reserves a slot per element up front, so a few
@@ -1821,9 +1833,7 @@ function getNodeSize(ctx: DeserializerContext): number {
     // Checked before the bytes are read, so an oversized length is rejected
     // without waiting for or buffering its contents.
     if (type === SerovalBinaryType.ArrayBuffer && length > ctx.maxArrayBufferLength) {
-      throw new RangeError(
-        'ArrayBuffer exceeds maxArrayBufferLength (' + ctx.maxArrayBufferLength + ')',
-      );
+      throw new SerovalArrayBufferLimitError(ctx.maxArrayBufferLength);
     }
     return size + length;
   }

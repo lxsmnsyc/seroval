@@ -47,6 +47,9 @@ export const ERROR_CODES = {
   UnknownBinaryType: 'SRV023',
   UnexpectedBinaryType: 'SRV024',
   MissingBinaryRef: 'SRV025',
+  InvalidBinaryLimit: 'SRV026',
+  ArrayBufferLengthLimit: 'SRV027',
+  ArrayLengthLimit: 'SRV028',
 } as const;
 
 export type ErrorName = keyof typeof ERROR_CODES;
@@ -79,6 +82,9 @@ export interface CatalogDetails {
   SRV023: { binaryType: number };
   SRV024: { from: number; expected: number; received: number };
   SRV025: { ref: number };
+  SRV026: { option: string; value: unknown };
+  SRV027: { limit: number };
+  SRV028: { limit: number };
 }
 
 export interface CatalogEntry<C extends ErrorCode = ErrorCode> {
@@ -352,6 +358,25 @@ There are few workarounds for this problem:
       'SerovalMissingBinaryRefError',
       'A binary node refers to a value that was not declared',
       ({ ref }) => 'Missing binary ref detected. (ref: ' + ref + ')',
+    ),
+    SRV026: defineEntry(
+      'SRV026',
+      'RangeError',
+      'A binary limit option is invalid',
+      ({ option, value }) =>
+        option + ' must be a non-negative safe integer, received ' + describeValue(value),
+    ),
+    SRV027: defineEntry(
+      'SRV027',
+      'SerovalArrayBufferLimitError',
+      'An ArrayBuffer is larger than maxArrayBufferLength',
+      ({ limit }) => 'ArrayBuffer exceeds maxArrayBufferLength (' + limit + ')',
+    ),
+    SRV028: defineEntry(
+      'SRV028',
+      'SerovalArrayLengthLimitError',
+      'An array is longer than maxArrayLength',
+      ({ limit }) => 'Array exceeds maxArrayLength (' + limit + ')',
     ),
   };
 }

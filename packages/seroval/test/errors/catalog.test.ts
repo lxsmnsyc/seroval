@@ -8,6 +8,7 @@ import * as api from '../../src';
 import { ERROR_CODES, type ErrorCode, getCatalogEntry } from '../../src/core/error-catalog';
 import { SERIALIZED_STREAM_CONSTRUCTOR } from '../../src/core/constructors';
 import * as errors from '../../src/core/errors';
+import { createDeserializerContext } from '../../src/binary/deserializer';
 import { fromCrossJSON, fromJSON, serialize, toCrossJSON, toJSON } from '../../src';
 
 const SERIALIZED_THROW = /throw new Error\('Stream consumed'\);/;
@@ -85,6 +86,16 @@ const THROWERS: { [C in ErrorCode]: () => unknown } = {
   SRV023: () => new errors.SerovalUnknownBinaryTypeError(200),
   SRV024: () => new errors.SerovalUnexpectedBinaryTypeError(7, 18, 27),
   SRV025: () => new errors.SerovalMissingBinaryRefError(42),
+  SRV026: () =>
+    capture(() =>
+      createDeserializerContext({
+        read: async () => undefined,
+        onError() {},
+        maxArrayLength: -1,
+      }),
+    ),
+  SRV027: () => new errors.SerovalArrayBufferLimitError(3),
+  SRV028: () => new errors.SerovalArrayLengthLimitError(3),
 };
 
 describe('catalog', () => {
@@ -106,7 +117,7 @@ describe('catalog', () => {
       const thrown = THROWERS[code]();
       const entry = getCatalogEntry(code);
       assert(entry);
-      if (code === 'SRV019') {
+      if (code === 'SRV019' || code === 'SRV026') {
         // An option mistake stays a standard error with a code.
         assert(thrown instanceof RangeError);
         expect(entry.name).toBe('RangeError');

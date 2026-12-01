@@ -388,3 +388,17 @@ export class SerovalMissingBinaryRefError extends SerovalError {
     this.name = 'SerovalMissingBinaryRefError';
   }
 }
+
+export class SerovalArrayBufferLimitError extends SerovalError {
+  constructor(limit: number) {
+    super('', undefined, createInit(ERROR_CODES.ArrayBufferLengthLimit, { limit }, { limit }));
+    this.name = 'SerovalArrayBufferLimitError';
+  }
+}
+
+export class SerovalArrayLengthLimitError extends SerovalError {
+  constructor(limit: number) {
+    super('', undefined, createInit(ERROR_CODES.ArrayLengthLimit, { limit }, { limit }));
+    this.name = 'SerovalArrayLengthLimitError';
+  }
+}

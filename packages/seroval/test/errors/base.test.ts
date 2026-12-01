@@ -4,6 +4,8 @@ import { build } from 'esbuild';
 import { describe, expect, it } from 'vitest';
 import {
   SerovalAbortedError,
+  SerovalArrayBufferLimitError,
+  SerovalArrayLengthLimitError,
   SerovalBase64LimitError,
   SerovalConflictedNodeIdError,
   SerovalDepthLimitError,
@@ -76,6 +78,8 @@ const CASES: [string, () => SerovalError, string][] = [
     'SRV024',
   ],
   ['SerovalMissingBinaryRefError', () => new SerovalMissingBinaryRefError(42), 'SRV025'],
+  ['SerovalArrayBufferLimitError', () => new SerovalArrayBufferLimitError(3), 'SRV027'],
+  ['SerovalArrayLengthLimitError', () => new SerovalArrayLengthLimitError(3), 'SRV028'],
 ];
 
 describe('SerovalError classes', () => {

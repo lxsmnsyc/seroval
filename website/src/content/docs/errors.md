@@ -86,6 +86,9 @@ A number in `path` is an array index, and a string is a property key. The produc
 | [SRV023](./errors/SRV023.md) | `SerovalUnknownBinaryTypeError` | A node has an unknown type byte. |
 | [SRV024](./errors/SRV024.md) | `SerovalUnexpectedBinaryTypeError` | A node refers to a value of the wrong node type. |
 | [SRV025](./errors/SRV025.md) | `SerovalMissingBinaryRefError` | A node refers to an id that has no value. |
+| [SRV026](./errors/SRV026.md) | `RangeError` | `maxArrayBufferLength` or `maxArrayLength` is not a non-negative safe integer. |
+| [SRV027](./errors/SRV027.md) | `SerovalArrayBufferLimitError` | An `ArrayBuffer` is larger than `maxArrayBufferLength`. |
+| [SRV028](./errors/SRV028.md) | `SerovalArrayLengthLimitError` | An array is longer than `maxArrayLength`. |
 
 Binary mode also uses errors from the [codes](#codes) below:
 
@@ -151,6 +154,9 @@ The types `ErrorCode`, `ErrorName`, `SerovalErrorStep`, `CatalogEntry` and `Sero
 | [SRV023](./errors/SRV023.md) | `SerovalUnknownBinaryTypeError` | A binary node has a type that is not known. |
 | [SRV024](./errors/SRV024.md) | `SerovalUnexpectedBinaryTypeError` | A binary node is followed by a node of the wrong type. |
 | [SRV025](./errors/SRV025.md) | `SerovalMissingBinaryRefError` | A binary node refers to a value that was not declared. |
+| [SRV026](./errors/SRV026.md) | `RangeError` | A binary limit option is invalid. |
+| [SRV027](./errors/SRV027.md) | `SerovalArrayBufferLimitError` | An ArrayBuffer is larger than maxArrayBufferLength. |
+| [SRV028](./errors/SRV028.md) | `SerovalArrayLengthLimitError` | An array is longer than maxArrayLength. |
 
 ## Related
 
