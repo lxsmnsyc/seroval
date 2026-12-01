@@ -149,7 +149,7 @@ If a cleanup throws, the first error goes to `onError`. Calling the function aga
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `read()` | function | required | Returns a promise for the next chunk, or for `undefined` at the end of the input. |
-| `onError(error)` | function | required | Runs when the input is invalid or a value cannot be rebuilt. |
+| `onError(error)` | function | required | Runs when the input is invalid or a value cannot be rebuilt. It receives the error itself, such as the error a plugin's `deserialize` threw, not a `SerovalDeserializationError`. |
 | `refs` | `ReferenceMap` | a new map | The map from `binary.createReferenceMap()`. Share one to [resolve references between payloads](#sharing-references-between-payloads). |
 | `plugins` | `Plugin[]` | none | Plugins for extra types. They need the same tags as the sender's. |
 | `disabledFeatures` | `number` | `0` | Feature flags to reject. |
