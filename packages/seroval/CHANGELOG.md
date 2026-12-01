@@ -1,5 +1,11 @@
 # seroval
 
+## 1.8.3
+
+### Patch Changes
+
+- Harden input validation for iterator values in the deserializer.
+
 ## 1.8.2
 
 ### Patch Changes
