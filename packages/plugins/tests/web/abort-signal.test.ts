@@ -82,6 +82,35 @@ describe('AbortSignal', () => {
       const back = await deserialize<Promise<typeof instance>>(result);
       expect(back).toBeInstanceOf(AbortSignal);
     });
+    it('keeps a Promise abort reason that arrives after serialization starts', async () => {
+      const controller = new AbortController();
+      const reason = Promise.resolve('later');
+      const encoded = serializeAsync(controller.signal, {
+        plugins: [AbortSignalPlugin],
+      });
+      setTimeout(() => {
+        controller.abort(reason);
+      });
+      const back = deserialize<AbortSignal>(await encoded);
+      expect(back.aborted).toBe(true);
+      expect(back.reason).toBeInstanceOf(Promise);
+      await expect(back.reason).resolves.toBe('later');
+    });
+    it('keeps a rejected Promise abort reason', async () => {
+      const controller = new AbortController();
+      const reason = Promise.reject(new Error('no'));
+      reason.catch(() => {});
+      const encoded = serializeAsync(controller.signal, {
+        plugins: [AbortSignalPlugin],
+      });
+      setTimeout(() => {
+        controller.abort(reason);
+      });
+      const back = deserialize<AbortSignal>(await encoded);
+      expect(back.aborted).toBe(true);
+      expect(back.reason).toBeInstanceOf(Promise);
+      await expect(back.reason).rejects.toThrow('no');
+    });
   });
   describe('toJSON', () => {
     it('supports aborted AbortSignal', () => {
@@ -218,10 +247,13 @@ describe('AbortSignal', () => {
     });
     describe('scoped', () => {
       it('supports aborted AbortSignal', async () => {
-        const back = await streamCross<Promise<typeof SYNC_EXAMPLE>>(Promise.resolve(SYNC_EXAMPLE), {
-          plugins: [AbortSignalPlugin],
-          scopeId: 'example',
-        });
+        const back = await streamCross<Promise<typeof SYNC_EXAMPLE>>(
+          Promise.resolve(SYNC_EXAMPLE),
+          {
+            plugins: [AbortSignalPlugin],
+            scopeId: 'example',
+          },
+        );
         expect(back).toBeInstanceOf(AbortSignal);
         expect(back.aborted).toBe(true);
         expect(back.reason).toBe(SYNC_EXAMPLE.reason);
@@ -286,9 +318,12 @@ describe('AbortSignal', () => {
   });
   describe('toCrossJSONStream', () => {
     it('supports aborted AbortSignal', async () => {
-      const back = await streamCrossJSON<Promise<typeof SYNC_EXAMPLE>>(Promise.resolve(SYNC_EXAMPLE), {
-        plugins: [AbortSignalPlugin],
-      });
+      const back = await streamCrossJSON<Promise<typeof SYNC_EXAMPLE>>(
+        Promise.resolve(SYNC_EXAMPLE),
+        {
+          plugins: [AbortSignalPlugin],
+        },
+      );
       expect(back).toBeInstanceOf(AbortSignal);
       expect(back.aborted).toBe(true);
       expect(back.reason).toBe(SYNC_EXAMPLE.reason);
@@ -305,6 +340,35 @@ describe('AbortSignal', () => {
         setTimeout(resolve, 0);
       });
       expect(back.aborted).toBe(true);
+    });
+    it('keeps a Promise abort reason that arrives while the stream is open', async () => {
+      const controller = new AbortController();
+      const reason = Promise.resolve('later');
+      const pending = streamCrossJSON<AbortSignal>(controller.signal, {
+        plugins: [AbortSignalPlugin],
+      });
+      setTimeout(() => {
+        controller.abort(reason);
+      });
+      const back = await pending;
+      expect(back.aborted).toBe(true);
+      expect(back.reason).toBeInstanceOf(Promise);
+      await expect(back.reason).resolves.toBe('later');
+    });
+    it('keeps a rejected Promise abort reason', async () => {
+      const controller = new AbortController();
+      const reason = Promise.reject(new Error('no'));
+      reason.catch(() => {});
+      const pending = streamCrossJSON<AbortSignal>(controller.signal, {
+        plugins: [AbortSignalPlugin],
+      });
+      setTimeout(() => {
+        controller.abort(reason);
+      });
+      const back = await pending;
+      expect(back.aborted).toBe(true);
+      expect(back.reason).toBeInstanceOf(Promise);
+      await expect(back.reason).rejects.toThrow('no');
     });
   });
   describe('malformed input', () => {

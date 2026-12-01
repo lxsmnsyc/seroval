@@ -2,26 +2,54 @@ import type { SerovalNode } from 'seroval/shared';
 import { createPlugin } from 'seroval/shared';
 import * as v from 'seroval/validator';
 
+// Carries a thenable abort reason. The controller promise cannot fulfill with
+// the thenable itself: that would adopt it, and a thenable fulfillment is
+// rejected while decoding.
+const ABORT_REASON = '__serovalAbortReason';
+
 const PROMISE_TO_ABORT_SIGNAL = (promise: Promise<unknown>): AbortController => {
   const controller = new AbortController();
-  const abort = controller.abort.bind(controller);
-  promise.then(abort, abort);
+  // Shorthand method so the source embedded by `toString` stays in the
+  // receiving realm. The key matches `ABORT_REASON`.
+  const sink = {
+    done(value: unknown): void {
+      controller.abort(
+        value !== null && typeof value === 'object' && Object.hasOwn(value, '__serovalAbortReason')
+          ? Reflect.get(value, '__serovalAbortReason')
+          : value,
+      );
+    },
+  };
+  // oxlint-disable-next-line unbound-method -- `done` does not use `this`. Shorthand stays valid after keepNames.
+  promise.then(sink.done, sink.done);
   return controller;
 };
 
-function resolveAbortSignalResult(this: AbortSignal, resolve: (value: unknown) => void): void {
-  resolve(this.reason);
+// Resolves with no value. Passing `signal.reason` to `resolve` would adopt a
+// thenable reason.
+async function whenAborted(signal: AbortSignal): Promise<void> {
+  if (!signal.aborted) {
+    await new Promise<void>((resolve) => {
+      signal.addEventListener(
+        'abort',
+        () => {
+          resolve();
+        },
+        { once: true },
+      );
+    });
+  }
 }
 
-function resolveAbortSignal(this: AbortSignal, resolve: (value: unknown) => void): void {
-  this.addEventListener('abort', resolveAbortSignalResult.bind(this, resolve), {
-    once: true,
-  });
-}
-
-// oxlint-disable-next-line typescript/promise-function-async -- async would change the timing.
-function abortSignalToPromise(signal: AbortSignal): Promise<unknown> {
-  return new Promise(resolveAbortSignal.bind(signal));
+function abortFulfillment(reason: unknown): unknown {
+  if (
+    reason !== null &&
+    (typeof reason === 'object' || typeof reason === 'function') &&
+    typeof (reason as { then?: unknown }).then === 'function'
+  ) {
+    return { [ABORT_REASON]: reason };
+  }
+  return reason;
 }
 
 const ABORT_CONTROLLER = {};
@@ -84,9 +112,9 @@ const AbortSignalPlugin = /* @__PURE__ */ createPlugin<
           reason: await ctx.parse(value.reason),
         };
       }
-      const result = await abortSignalToPromise(value);
+      await whenAborted(value);
       return {
-        reason: await ctx.parse(result),
+        reason: await ctx.parse(value.reason),
       };
     },
     stream(value, ctx) {
@@ -96,7 +124,7 @@ const AbortSignalPlugin = /* @__PURE__ */ createPlugin<
         };
       }
 
-      const promise = abortSignalToPromise(value);
+      const promise = whenAborted(value).then(() => abortFulfillment(value.reason));
 
       return {
         factory: ctx.parse(ABORT_CONTROLLER),
