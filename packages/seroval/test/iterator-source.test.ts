@@ -173,3 +173,76 @@ describe('iterator factory instance source validation', () => {
     );
   });
 });
+
+// The parser writes an iterator factory instance only under its own
+// well-known symbol. Under any other key it would decode to a function, so a
+// `then` key would turn the decoded object into a thenable that never settles.
+describe('iterator factory instance key validation', () => {
+  function moveIteratorKey(json: ReturnType<typeof toJSON>, key: SerovalNode | string): void {
+    assert(json.t.t === SerovalNodeType.Object);
+    json.t.p.k[0] = key;
+  }
+
+  function expectMalformed(json: ReturnType<typeof toJSON>): void {
+    let caught: unknown;
+    try {
+      fromJSON(json);
+    } catch (error) {
+      caught = error;
+    }
+    assert(caught instanceof Error);
+    expect(caught.cause).toBeInstanceOf(SerovalMalformedNodeError);
+  }
+
+  it('rejects a sync iterator under a string key', () => {
+    const json = toJSON({
+      *[Symbol.iterator](): Generator<number> {
+        yield 1;
+      },
+    });
+    moveIteratorKey(json, 'then');
+    expectMalformed(json);
+  });
+
+  it('rejects a sync iterator under a string node key', () => {
+    const json = toJSON({
+      *[Symbol.iterator](): Generator<number> {
+        yield 1;
+      },
+    });
+    moveIteratorKey(json, toJSON('toJSON').t);
+    expectMalformed(json);
+  });
+
+  it('rejects a sync iterator under another well-known symbol', () => {
+    const json = toJSON({
+      *[Symbol.iterator](): Generator<number> {
+        yield 1;
+      },
+    });
+    moveIteratorKey(json, toJSON(Symbol.asyncIterator).t);
+    expectMalformed(json);
+  });
+
+  it('rejects an async iterator under a string key', async () => {
+    const json = await toJSONAsync({
+      // oxlint-disable-next-line typescript/require-await -- the generator must be async to use a Stream source.
+      async *[Symbol.asyncIterator](): AsyncGenerator<number> {
+        yield 1;
+      },
+    });
+    moveIteratorKey(json, 'then');
+    expectMalformed(json);
+  });
+
+  it('still decodes iterators under their own symbols', () => {
+    const value = fromJSON<Iterable<number>>(
+      toJSON({
+        *[Symbol.iterator](): Generator<number> {
+          yield 1;
+        },
+      }),
+    );
+    expect([...value]).toEqual([1]);
+  });
+});

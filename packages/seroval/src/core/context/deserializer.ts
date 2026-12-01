@@ -26,6 +26,7 @@ import { type Sequence, createSequence, isSequence, sequenceToIterator } from '.
 import type { StreamListener } from '../stream';
 import { Stream, isStream, streamToAsyncIterable } from '../stream';
 import { deserializeString } from '../string';
+import { SYM_ASYNC_ITERATOR, SYM_ITERATOR } from '../symbols';
 import type {
   SerovalAggregateErrorNode,
   SerovalArrayBufferNode,
@@ -288,6 +289,21 @@ function assignStringProperty(
   }
 }
 
+// Stands for a string key, which matches no iterator symbol.
+const SYM_NONE = Symbol();
+
+function validatePropertyValue(key: symbol, value: SerovalNode): void {
+  // An iterator factory instance decodes to a function. The parser writes it
+  // only under its own well-known symbol, so any other key is forged input.
+  // Under a key such as `then` it would make the object a thenable.
+  if (
+    (value.t === SerovalNodeType.IteratorFactoryInstance && key !== SYM_ITERATOR) ||
+    (value.t === SerovalNodeType.AsyncIteratorFactoryInstance && key !== SYM_ASYNC_ITERATOR)
+  ) {
+    throw new SerovalMalformedNodeError(value);
+  }
+}
+
 function assignProperty(
   ctx: DeserializerContext,
   depth: number,
@@ -296,15 +312,18 @@ function assignProperty(
   value: SerovalNode,
 ): void {
   if (typeof key === 'string') {
+    validatePropertyValue(SYM_NONE, value);
     assignStringProperty(object, deserializeString(key), deserialize(ctx, depth, value));
   } else {
     const actual = deserialize(ctx, depth, key);
     switch (typeof actual) {
       case 'string':
+        validatePropertyValue(SYM_NONE, value);
         assignStringProperty(object, actual, deserialize(ctx, depth, value));
         break;
       case 'symbol':
         if (isValidSymbol(actual)) {
+          validatePropertyValue(actual, value);
           object[actual] = deserialize(ctx, depth, value);
         }
         break;
