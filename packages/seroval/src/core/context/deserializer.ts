@@ -15,7 +15,9 @@ import {
   TYPED_ARRAY_CONSTRUCTOR,
 } from '../constants';
 import { PROMISE_CONSTRUCTOR, type PromiseConstructorResolver } from '../constructors';
+import { ERROR_CODES, getDevMessage, getProdMessage } from '../error-catalog';
 import {
+  SerovalBase64LimitError,
   SerovalConflictedNodeIdError,
   SerovalDepthLimitError,
   SerovalDeserializationError,
@@ -31,6 +33,7 @@ import { type Sequence, createSequence, isSequence, sequenceToIterator } from '.
 import type { StreamListener } from '../stream';
 import { Stream, isStream, streamToAsyncIterable } from '../stream';
 import { deserializeString } from '../string';
+import { SYM_ASYNC_ITERATOR, SYM_ITERATOR } from '../symbols';
 import type {
   SerovalAggregateErrorNode,
   SerovalArrayBufferNode,
@@ -127,7 +130,14 @@ export function createBaseDeserializerContext(
 ): BaseDeserializerContext {
   const maxBase64Length = options.maxBase64Length ?? DEFAULT_MAX_BASE64_LENGTH;
   if (!Number.isSafeInteger(maxBase64Length) || maxBase64Length < 0) {
-    throw new RangeError('maxBase64Length must be a non-negative safe integer');
+    // An invalid option is a mistake in how the API is called, so it stays a
+    // standard error that carries its catalog code.
+    const error = new RangeError(
+      import.meta.env.PROD
+        ? getProdMessage(ERROR_CODES.InvalidMaxBase64Length)
+        : getDevMessage(ERROR_CODES.InvalidMaxBase64Length, { value: maxBase64Length }),
+    );
+    throw Object.assign(error, { code: ERROR_CODES.InvalidMaxBase64Length });
   }
   const refs = options.refs ?? new Map<number, unknown>();
   if (!('types' in refs)) {
@@ -193,7 +203,7 @@ export interface DeserializePluginContext {
 function guardIndexedValue(ctx: BaseDeserializerContext, id: number): void {
   const node = { t: SerovalNodeType.IndexedValue, i: id } as SerovalNode;
   if (id < 0 || !Number.isInteger(id)) {
-    throw new SerovalMalformedNodeError(node);
+    throw new SerovalMalformedNodeError(node, 'id must be a non-negative integer');
   }
   if (ctx.refs.has(id)) {
     throw new SerovalConflictedNodeIdError(node);
@@ -236,7 +246,7 @@ function deserializeKnownValue<T extends Record<string, unknown>, K extends keyo
   if (Object.hasOwn(record, key)) {
     return record[key];
   }
-  throw new SerovalMalformedNodeError(node);
+  throw new SerovalMalformedNodeError(node, 'value is not a known one');
 }
 
 function deserializeReference(ctx: DeserializerContext, node: SerovalReferenceNode): unknown {
@@ -250,7 +260,7 @@ function deserializeReference(ctx: DeserializerContext, node: SerovalReferenceNo
 // large as the elements actually present in the input.
 function validateNodeList(node: SerovalNode | SerovalObjectRecordNode, list: unknown): void {
   if (!Array.isArray(list)) {
-    throw new SerovalMalformedNodeError(node as SerovalNode);
+    throw new SerovalMalformedNodeError(node, 'expected a list');
   }
 }
 
@@ -290,6 +300,21 @@ function assignStringProperty(
   }
 }
 
+// Stands for a string key, which matches no iterator symbol.
+const SYM_NONE = Symbol();
+
+function validatePropertyValue(key: symbol, value: SerovalNode): void {
+  // An iterator factory instance decodes to a function. The parser writes it
+  // only under its own well-known symbol, so any other key is forged input.
+  // Under a key such as `then` it would make the object a thenable.
+  if (
+    (value.t === SerovalNodeType.IteratorFactoryInstance && key !== SYM_ITERATOR) ||
+    (value.t === SerovalNodeType.AsyncIteratorFactoryInstance && key !== SYM_ASYNC_ITERATOR)
+  ) {
+    throw new SerovalMalformedNodeError(value);
+  }
+}
+
 function assignProperty(
   ctx: DeserializerContext,
   depth: number,
@@ -298,20 +323,23 @@ function assignProperty(
   value: SerovalNode,
 ): void {
   if (typeof key === 'string') {
+    validatePropertyValue(SYM_NONE, value);
     assignStringProperty(object, deserializeString(key), deserialize(ctx, depth, value));
   } else {
     const actual = deserialize(ctx, depth, key);
     switch (typeof actual) {
       case 'string':
+        validatePropertyValue(SYM_NONE, value);
         assignStringProperty(object, actual, deserialize(ctx, depth, value));
         break;
       case 'symbol':
         if (isValidSymbol(actual)) {
+          validatePropertyValue(actual, value);
           object[actual] = deserialize(ctx, depth, value);
         }
         break;
       default:
-        throw new SerovalMalformedNodeError(key);
+        throw new SerovalMalformedNodeError(key, 'property key must be a string or a symbol');
     }
   }
 }
@@ -327,7 +355,7 @@ function validateNodeType(
   type: SerovalNodeType,
 ): asserts id is SerovalNodeType {
   if (ctx.base.refs.types.get(id) !== type) {
-    throw new SerovalMalformedNodeError(node);
+    throw new SerovalMalformedNodeError(node, 'the node it refers to has a different type');
   }
 }
 
@@ -370,7 +398,7 @@ function deserializeDate(ctx: DeserializerContext, node: SerovalDateNode): Date 
 
 function deserializeTemporal(ctx: DeserializerContext, node: SerovalTemporalNode): unknown {
   if (!(ctx.base.features & FeatureFlag.Temporal)) {
-    throw new SerovalUnsupportedNodeError(node);
+    throw new SerovalUnsupportedNodeError(node, 'Temporal is not enabled');
   }
   // `node.c` only ever indexes our own name table (own-property checked),
   // so untrusted input cannot reach arbitrary `Temporal` members.
@@ -384,7 +412,7 @@ function deserializeRegExp(ctx: DeserializerContext, node: SerovalRegExpNode): R
   if (ctx.base.features & FeatureFlag.RegExp) {
     const source = deserializeString(node.c);
     if (source.length > MAX_REGEXP_SOURCE_LENGTH) {
-      throw new SerovalMalformedNodeError(node);
+      throw new SerovalMalformedNodeError(node, 'regexp source is too long');
     }
     // Property escapes only exist in unicode mode. An escaped backslash
     // before `p{` is counted too, which only makes the limit stricter.
@@ -393,13 +421,13 @@ function deserializeRegExp(ctx: DeserializerContext, node: SerovalRegExpNode): R
       if (escapes) {
         ctx.base.regexpPropertyEscapes -= escapes.length;
         if (ctx.base.regexpPropertyEscapes < 0) {
-          throw new SerovalMalformedNodeError(node);
+          throw new SerovalMalformedNodeError(node, 'too many regexp property escapes');
         }
       }
     }
     return assignIndexedValue(ctx, node.i, new RegExp(source, node.m));
   }
-  throw new SerovalUnsupportedNodeError(node);
+  throw new SerovalUnsupportedNodeError(node, 'RegExp is not enabled');
 }
 
 function deserializeSet(
@@ -434,10 +462,10 @@ function deserializeArrayBuffer(
   node: SerovalArrayBufferNode,
 ): ArrayBuffer {
   if (typeof node.s !== 'string') {
-    throw new SerovalMalformedNodeError(node);
+    throw new SerovalMalformedNodeError(node, 'source must be a string');
   }
   if (node.s.length > ctx.base.maxBase64Length) {
-    throw new RangeError('ArrayBuffer exceeds maxBase64Length (' + ctx.base.maxBase64Length + ')');
+    throw new SerovalBase64LimitError(ctx.base.maxBase64Length);
   }
   const source = deserializeString(node.s);
   const buffer = decodeArrayBuffer(source);
@@ -455,7 +483,7 @@ function deserializeView(
   // Without this check a non-buffer source has an `undefined` `byteLength`, so
   // the offset bound below is silently bypassed.
   if (!(source instanceof ArrayBuffer)) {
-    throw new SerovalMalformedNodeError(node);
+    throw new SerovalMalformedNodeError(node, 'buffer must be an ArrayBuffer');
   }
   // oxlint-disable-next-line no-unnecessary-condition -- Untrusted nodes can omit the offset.
   const offset = node.b ?? 0;
@@ -463,7 +491,7 @@ function deserializeView(
   // view constructor throws when offset + length exceeds it, so `node.l` needs
   // no separate bound here.
   if (offset < 0 || offset > source.byteLength) {
-    throw new SerovalMalformedNodeError(node);
+    throw new SerovalMalformedNodeError(node, 'byte offset is out of range');
   }
   return assignIndexedValue(
     ctx,
@@ -523,7 +551,7 @@ function deserializePromise(
   const result = assignIndexedValue(ctx, node.i, deferred.p);
   const deserialized = deserialize(ctx, depth, node.f);
   if (isThennable(deserialized)) {
-    throw new SerovalMalformedNodeError(node.f);
+    throw new SerovalMalformedNodeError(node.f, 'a promise cannot resolve to a thenable');
   }
   if (node.s) {
     deferred.s(deserialized);
@@ -551,7 +579,7 @@ function getPluginFieldChecks(
 ): PluginFieldCheck[] {
   const info: unknown = node.s;
   if (info == null || typeof info !== 'object') {
-    throw new SerovalMalformedNodeError(node);
+    throw new SerovalMalformedNodeError(node, 'plugin payload must be an object');
   }
   const checks: PluginFieldCheck[] = [];
   for (const field of Object.keys(validate)) {
@@ -628,7 +656,7 @@ function deserializePromiseFulfill(
     validateNodeType(ctx, node, node.i, SerovalNodeType.PromiseConstructor);
     const deserialized = deserialize(ctx, depth, node.a[1]);
     if (isThennable(deserialized)) {
-      throw new SerovalMalformedNodeError(node.a[1]);
+      throw new SerovalMalformedNodeError(node.a[1], 'a promise cannot resolve to a thenable');
     }
     if (node.t === SerovalNodeType.PromiseSuccess) {
       deferred.s(deserialized);
@@ -652,7 +680,7 @@ function deserializeIteratorFactoryInstance(
   // than the type recorded for its id: in vanilla mode an unmarked id can be
   // reused, so a plain object could sit behind an id marked as a Sequence.
   if (!isSequence(source)) {
-    throw new SerovalMalformedNodeError(node.a[1]);
+    throw new SerovalMalformedNodeError(node.a[1], 'source must be a sequence');
   }
   return sequenceToIterator(source);
 }
@@ -669,7 +697,7 @@ function deserializeAsyncIteratorFactoryInstance(
   // reused, so another value could sit behind an id marked as a stream. This
   // stops a fake stream from having its `on` invoked below.
   if (!isStream(source)) {
-    throw new SerovalMalformedNodeError(node.a[1]);
+    throw new SerovalMalformedNodeError(node.a[1], 'source must be a stream');
   }
   return streamToAsyncIterable(source);
 }
@@ -744,7 +772,7 @@ function deserializeSequence(
   // indices must be integers within the list.
   const size = node.a.length;
   if (!(isSequenceIndex(node.s, size) && isSequenceIndex(node.l, size))) {
-    throw new SerovalMalformedNodeError(node);
+    throw new SerovalMalformedNodeError(node, 'start and end must be integers within the list');
   }
   const result = assignIndexedValue(ctx, node.i, createSequence([], node.s, node.l));
   // Mark the id so an IteratorFactoryInstance can validate its source node type.
@@ -772,7 +800,7 @@ function deserialize(ctx: DeserializerContext, depth: number, node: SerovalNode)
     case SerovalNodeType.BigInt:
       // oxlint-disable-next-line no-unnecessary-type-conversion -- Untrusted nodes can hold any value.
       if (String(node.s).length > MAX_BIGINT_LENGTH) {
-        throw new SerovalMalformedNodeError(node);
+        throw new SerovalMalformedNodeError(node, 'value is too long');
       }
       return BigInt(node.s);
     case SerovalNodeType.IndexedValue:
@@ -855,7 +883,7 @@ function deserialize(ctx: DeserializerContext, depth: number, node: SerovalNode)
     case SerovalNodeType.Temporal:
       return deserializeTemporal(ctx, node);
     default:
-      throw new SerovalUnsupportedNodeError(node);
+      throw new SerovalUnsupportedNodeError(node, 'unknown node type');
   }
 }
 

@@ -1,6 +1,7 @@
 ---
 title: API reference
 description: Every export of seroval, with its signature and options.
+type: reference
 ---
 
 ## Entry points
@@ -12,8 +13,9 @@ description: Every export of seroval, with its signature and options.
 | `seroval` | Everything. |
 | `seroval/read` | `fromJSON`, `fromCrossJSON`, `createCrossDeserializer`, `deserialize`, and everything in `seroval/shared`. |
 | `seroval/write` | `serialize`, `serializeAsync`, `toJSON`, `toJSONAsync`, `compileJSON`, the cross-reference serializers, `getCrossReferenceHeader`, `Serializer`, and everything in `seroval/shared`. |
-| `seroval/shared` | What both sides use: streams, references, `createPlugin`, `Feature` and the errors. |
-| `seroval/binary` | The [binary mode](./binary-mode.md) `serialize`, `deserialize` and `createReferenceMap`. `seroval` does not export these. |
+| `seroval/shared` | What both sides use: streams, references, `createPlugin`, `Feature`, the errors and the error catalog. |
+| `seroval/binary` | The [binary mode](./binary-mode.md) `serialize`, `deserialize`, `createDeserializer` and `createReferenceMap`. `seroval` does not export these. |
+| `seroval/validator` | The validators for a plugin's `validate` field (see [Plugin security](./plugin-security.md#validate-every-value)). `seroval` does not export them. |
 
 All entry points load the same files, so a value imported from one is the same value in the others. For example, a framework can read page state in one chunk and serialize server function calls in another:
 
@@ -126,8 +128,17 @@ The promise resolves with `{ value, pending }` once the root value is decoded. `
 | `createReference(id, value)` | Sends `value` by its key. | [Isomorphic references](./isomorphic-references.md) |
 | `new OpaqueReference(value, replacement?)` | Sends `replacement` instead of `value`. | [OpaqueReference](./isomorphic-references.md#opaquereference) |
 | `createPlugin(plugin)` | Defines a plugin, with type inference. Add a `binary` section for binary mode. | [Writing plugins](./writing-plugins.md) |
-| `v` | Validators for a plugin's `validate` field. Also available as `seroval/validator`. | [Plugin security](./plugin-security.md#validate-every-value) |
 | `Feature` | Feature flags for `disabledFeatures`. | [Compatibility](./compatibility.md#feature-flags) |
+| `Sequence` | The recorded values of an iterable, built by the parsers. Exported only so bundlers can remove it when it is unused. Do not create one, and do not read its fields, which may change in any release. | Internal |
+
+## Errors
+
+| Export | Description | Guide |
+| --- | --- | --- |
+| `SerovalError` | The base class of every error seroval throws because of the data. | [Errors](./errors.md#fields) |
+| `SerovalParserError`, `SerovalSerializationError`, `SerovalDeserializationError` | The wrappers for each step. | [Errors](./errors.md#how-errors-are-wrapped) |
+| `SerovalUnsupportedTypeError` and the other error classes | One class per code. | [Error codes](./errors.md#codes) |
+| `ERROR_CODES`, `DOCS_ERRORS_URL`, `getProdMessage`, `getCatalogEntry`, `getDevMessage` | The error catalog. | [Reading the catalog](./errors.md#reading-the-catalog) |
 
 ## Options
 
@@ -150,4 +161,11 @@ All options in one place. Each function lists the ones it accepts above. Binary 
 
 ## Types
 
-seroval also exports TypeScript types for the values above, including `SerovalJSON`, `SerovalNode`, `Plugin`, `SerializeOptions`, `SerializeAsyncOptions`, `ToJSONOptions`, `ToJSONAsyncOptions`, `CrossSerializeOptions`, `Stream`, `StreamListener`, `LiveStream`, `LiveStreamProducer`, `LiveStreamConsumer`, `CrossDeserializer`, `PluginWithBinaryMode`, `BinaryPlugin` and the options type of each function. `seroval/binary` exports the types `SerializeOptions`, `DeserializeOptions` and `ReferenceMap`.
+seroval also exports TypeScript types for the values above, including `SerovalJSON`, `SerovalNode`, `Plugin`, `SerializeOptions`, `SerializeAsyncOptions`, `ToJSONOptions`, `ToJSONAsyncOptions`, `CrossSerializeOptions`, `Stream`, `StreamListener`, `LiveStream`, `LiveStreamProducer`, `LiveStreamConsumer`, `CrossDeserializer`, `PluginWithBinaryMode`, `BinaryPlugin`, `ErrorCode`, `SerovalErrorShape`, `CatalogEntry` and the options type of each function. `seroval/binary` exports the types `SerializeOptions`, `DeserializeOptions` and `ReferenceMap`.
+
+## Related
+
+- [Choosing a mode](./choosing-a-mode.md)
+- [Binary mode](./binary-mode.md)
+- [Errors](./errors.md)
+- [Compatibility](./compatibility.md)

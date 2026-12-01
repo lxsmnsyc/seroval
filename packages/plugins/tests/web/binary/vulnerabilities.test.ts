@@ -514,8 +514,6 @@ async function deliverShared(
   return errors;
 }
 
-const SHARED = 'Expected a value used by one plugin value only.';
-
 // What `binary.serialize` of the web plugins below receives besides the value.
 const SERIALIZE_CONTEXT: Parameters<typeof BlobPlugin.binary.serialize>[1] = {
   addCleanup() {},
@@ -525,7 +523,10 @@ const SERIALIZE_CONTEXT: Parameters<typeof BlobPlugin.binary.serialize>[1] = {
 };
 
 function hasSharedError(errors: unknown[]): boolean {
-  return errors.some((error) => error instanceof Error && error.message === SHARED);
+  // A value shared between plugin values fails its validator (SRV013).
+  return errors.some(
+    (error) => error instanceof SerovalPluginValidationError && error.code === 'SRV013',
+  );
 }
 
 describe('plugin binary shared payloads', () => {

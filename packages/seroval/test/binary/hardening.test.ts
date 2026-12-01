@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as binary from '../../src/binary';
 import {
+  SerovalArrayBufferLimitError,
+  SerovalArrayLengthLimitError,
   SerovalMalformedBinarySourceError,
   SerovalMalformedBinaryTypeError,
   type Stream,
@@ -351,7 +353,7 @@ describe('binary maxArrayBufferLength', () => {
     const header = node(23, u32(0), u32(2_000_000));
     const { settled, errors } = decodeWith([preamble(), header]);
     expect((await settled).status).toBe('rejected');
-    expect(errors[0]).toBeInstanceOf(RangeError);
+    expect(errors[0]).toBeInstanceOf(SerovalArrayBufferLimitError);
   });
 
   it('accepts an ArrayBuffer at the limit', async () => {
@@ -374,7 +376,7 @@ describe('binary maxArrayBufferLength', () => {
       maxArrayBufferLength: 3,
     });
     expect((await settled).status).toBe('rejected');
-    expect(errors[0]).toBeInstanceOf(RangeError);
+    expect(errors[0]).toBeInstanceOf(SerovalArrayBufferLimitError);
   });
 
   it('throws for an invalid limit', async () => {
@@ -413,7 +415,7 @@ describe('binary maxArrayLength', () => {
     // Holes cost no bytes, so 14 bytes could claim 4,294,967,295 items.
     const { result, errors } = decodeChunks([preamble(), arrayNode(0, 0xffffffff), root(0)]);
     await expect(result).rejects.toThrow();
-    expect(errors[0]).toBeInstanceOf(RangeError);
+    expect(errors[0]).toBeInstanceOf(SerovalArrayLengthLimitError);
   });
 
   it('accepts an Array at the limit', async () => {
@@ -427,7 +429,7 @@ describe('binary maxArrayLength', () => {
       maxArrayLength: 3,
     });
     await expect(result).rejects.toThrow();
-    expect(errors[0]).toBeInstanceOf(RangeError);
+    expect(errors[0]).toBeInstanceOf(SerovalArrayLengthLimitError);
   });
 
   it('throws for an invalid limit', async () => {
@@ -485,7 +487,7 @@ describe('binary amplification limits', () => {
       },
     });
     await expect(result).rejects.toThrow();
-    expect(errors[0]).toBeInstanceOf(RangeError);
+    expect(errors[0]).toBeInstanceOf(SerovalArrayLengthLimitError);
   });
 
   it('keeps sparse arrays and their length', async () => {

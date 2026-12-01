@@ -181,8 +181,8 @@ When the signal aborts, decoding stops calling `read`. The returned promise, if 
 - It checks every node against the rules in the [binary format](./binary-format.md#validation). For example, a reference must point to a value that was already declared, with a type the node accepts.
 - It defines reserved property names such as `__proto__` and `constructor` as own properties instead of assigning them.
 - It rejects typed arrays longer than 1,000,000 elements, `DataView`s longer than 1,000,000 bytes and `RegExp` patterns longer than 20,000 characters. It accepts at most 32 Unicode property escapes such as `\p{L}` across the `RegExp` values of one payload, like the JSON functions.
-- It rejects an `ArrayBuffer` longer than `maxArrayBufferLength` bytes, 1,000,000 by default, as soon as it reads the length. Raise the limit to receive larger files.
-- It rejects an array longer than `maxArrayLength`, 1,000,000 by default. An array states its length up front and its holes take no bytes, so without the limit a few bytes could claim an array of billions of holes. The holes of all the arrays in one payload also count against this limit. Raise the limit to receive larger or sparser arrays.
+- It rejects an `ArrayBuffer` longer than `maxArrayBufferLength` bytes, 1,000,000 by default, as soon as it reads the length, with [SRV027](./errors/SRV027.md). Raise the limit to receive larger files.
+- It rejects an array longer than `maxArrayLength`, 1,000,000 by default. An array states its length up front and its holes take no bytes, so without the limit a few bytes could claim an array of billions of holes. The holes of all the arrays in one payload also count against this limit. Both throw [SRV028](./errors/SRV028.md). Raise the limit to receive larger or sparser arrays.
 - It rejects `RegExp` and `Temporal` values when their [feature](./compatibility.md#feature-flags) is disabled.
 
 When the input is invalid, or when it ends before every value has settled:

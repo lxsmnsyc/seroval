@@ -7,8 +7,8 @@ import {
   type Stream,
   createPlugin,
   createStream,
-  v,
 } from '../../src';
+import * as v from '../../src/core/validator';
 import { captureSerializeError, createTransport, roundtrip, startSerialize } from './utils';
 
 class Vector {
