@@ -34,6 +34,7 @@ import {
 import { getErrorConstructor, getErrorOptions } from '../core/utils/error';
 import { getObjectFlag } from '../core/utils/get-object-flag';
 import {
+  BIGINT_NEGATIVE_FLAG,
   type ByteWriter,
   createByteWriter,
   encodeBigint,
@@ -370,10 +371,11 @@ function serializeString(ctx: SerializerContext, value: string) {
 
 function serializeBigInt(ctx: SerializerContext, value: bigint) {
   const id = createID(ctx, value);
-  const digits = serialize(ctx, encodeBigint(value < 0 ? -value : value));
-  const writer = writeNode(ctx, SerovalBinaryType.BigInt, id, BYTE + UINT);
-  writeByte(writer, value < 0 ? 1 : 0);
-  writeUint(writer, digits);
+  const negative = value < 0n;
+  const bytes = encodeBigint(negative ? -value : value);
+  const writer = writeNode(ctx, SerovalBinaryType.BigInt, id, UINT + bytes.length);
+  writeUint(writer, negative ? bytes.length + BIGINT_NEGATIVE_FLAG : bytes.length);
+  writeBytes(writer, bytes);
   return id;
 }
 

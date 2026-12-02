@@ -445,8 +445,8 @@ describe('binary maxArrayLength', () => {
 });
 
 describe('binary amplification limits', () => {
-  const bigintNode = (id: number, sign: number, string: number): Uint8Array =>
-    node(5, u32(id), sign, u32(string));
+  const bigintNode = (id: number, negative: boolean, bytes: Uint8Array): Uint8Array =>
+    node(5, u32(id), u32(negative ? bytes.length + 0x80000000 : bytes.length), bytes);
 
   it('rejects an ArrayAssign index past the declared length', async () => {
     // One 13-byte node would otherwise make the array 4,294,967,295 long.
@@ -557,17 +557,13 @@ describe('binary amplification limits', () => {
     expect(rejected.errors[0]).toBeInstanceOf(SerovalMalformedBinaryTypeError);
   });
 
-  it('decodes a string shared by many BigInt nodes once', async () => {
-    // Every BigInt node points at the same 100,000-character string. Decoding
-    // it per node would take seconds.
-    const nodes = 2000;
-    const chunks: Uint8Array[] = [preamble(), stringNode(0, 'a'.repeat(100_000))];
-    chunks.push(arrayNode(1, nodes));
-    for (let i = 0; i < nodes; i++) {
-      chunks.push(bigintNode(2 + i, i % 2, 0));
-      chunks.push(arrayAssign(1, i, 2 + i));
-    }
-    chunks.push(pending(1, nodes), root(1));
+  it('decodes a large BigInt node in time linear to its bytes', async () => {
+    // A BigInt node carries its own bytes, so its decode cost follows its size.
+    const bytes = new Uint8Array(1_000_000).fill(0x61);
+    const chunks: Uint8Array[] = [preamble(), arrayNode(1, 2)];
+    chunks.push(bigintNode(2, false, bytes), arrayAssign(1, 0, 2));
+    chunks.push(bigintNode(3, true, bytes), arrayAssign(1, 1, 3));
+    chunks.push(pending(1, 2), root(1));
     const start = performance.now();
     const { settled } = feed(chunks);
     const result = await settled;
@@ -576,7 +572,7 @@ describe('binary amplification limits', () => {
       throw new Error('Expected the root array.');
     }
     const values: unknown[] = result.value;
-    const expected = BigInt('0x' + '61'.repeat(100_000));
+    const expected = BigInt('0x' + '61'.repeat(1_000_000));
     expect(values[0]).toBe(expected);
     expect(values[1]).toBe(-expected);
   });
