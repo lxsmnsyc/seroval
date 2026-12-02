@@ -82,6 +82,35 @@ describe('AbortSignal', () => {
       const back = await deserialize<Promise<typeof instance>>(result);
       expect(back).toBeInstanceOf(AbortSignal);
     });
+    it('keeps a Promise abort reason that arrives after serialization starts', async () => {
+      const controller = new AbortController();
+      const reason = Promise.resolve('later');
+      const encoded = serializeAsync(controller.signal, {
+        plugins: [AbortSignalPlugin],
+      });
+      setTimeout(() => {
+        controller.abort(reason);
+      });
+      const back = deserialize<AbortSignal>(await encoded);
+      expect(back.aborted).toBe(true);
+      expect(back.reason).toBeInstanceOf(Promise);
+      await expect(back.reason).resolves.toBe('later');
+    });
+    it('keeps a rejected Promise abort reason', async () => {
+      const controller = new AbortController();
+      const reason = Promise.reject(new Error('no'));
+      reason.catch(() => {});
+      const encoded = serializeAsync(controller.signal, {
+        plugins: [AbortSignalPlugin],
+      });
+      setTimeout(() => {
+        controller.abort(reason);
+      });
+      const back = deserialize<AbortSignal>(await encoded);
+      expect(back.aborted).toBe(true);
+      expect(back.reason).toBeInstanceOf(Promise);
+      await expect(back.reason).rejects.toThrow('no');
+    });
   });
   describe('toJSON', () => {
     it('supports aborted AbortSignal', () => {
@@ -311,6 +340,48 @@ describe('AbortSignal', () => {
         setTimeout(resolve, 0);
       });
       expect(back.aborted).toBe(true);
+    });
+    it('keeps a Promise abort reason that arrives while the stream is open', async () => {
+      const controller = new AbortController();
+      const reason = Promise.resolve('later');
+      const pending = streamCrossJSON<AbortSignal>(controller.signal, {
+        plugins: [AbortSignalPlugin],
+      });
+      setTimeout(() => {
+        controller.abort(reason);
+      });
+      const back = await pending;
+      expect(back.aborted).toBe(true);
+      expect(back.reason).toBeInstanceOf(Promise);
+      await expect(back.reason).resolves.toBe('later');
+    });
+    it('keeps a rejected Promise abort reason', async () => {
+      const controller = new AbortController();
+      const reason = Promise.reject(new Error('no'));
+      reason.catch(() => {});
+      const pending = streamCrossJSON<AbortSignal>(controller.signal, {
+        plugins: [AbortSignalPlugin],
+      });
+      setTimeout(() => {
+        controller.abort(reason);
+      });
+      const back = await pending;
+      expect(back.aborted).toBe(true);
+      expect(back.reason).toBeInstanceOf(Promise);
+      await expect(back.reason).rejects.toThrow('no');
+    });
+    it('keeps an abort reason that already owns the wrapper key', async () => {
+      const controller = new AbortController();
+      const reason = { __serovalAbortReason: 1, other: 2 };
+      const pending = streamCrossJSON<AbortSignal>(controller.signal, {
+        plugins: [AbortSignalPlugin],
+      });
+      setTimeout(() => {
+        controller.abort(reason);
+      });
+      const back = await pending;
+      expect(back.aborted).toBe(true);
+      expect(back.reason).toEqual(reason);
     });
   });
   describe('malformed input', () => {
