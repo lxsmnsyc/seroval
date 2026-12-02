@@ -24,7 +24,7 @@ import { OpaqueReference } from '../core/opaque-reference';
 import { getReferenceID } from '../core/reference';
 import { type PluginWithBinaryMode, getPlainObjectPlugins } from '../core/plugin';
 import { createSequenceFromIterable, isSequence, type Sequence } from '../core/sequence';
-import { createStreamFromAsyncIterable, isStream, type Stream } from '../core/stream';
+import { createStream, isStream, type Stream } from '../core/stream';
 import {
   SYM_ASYNC_ITERATOR,
   SYM_IS_CONCAT_SPREADABLE,
@@ -87,6 +87,9 @@ export interface SerializerContext {
   onDone(): void;
   onError(error: unknown): void;
   cleanups: Cleanup[];
+  // Streams made by `ctx.streamSource`, and the iterable each one reads.
+  // They are sent by pulling the iterable, see `serializeAsyncSource`.
+  sources: WeakMap<Stream<unknown>, AsyncIterable<unknown>>;
   // Nodes written since the last flush.
   writer: ByteWriter;
 
@@ -114,8 +117,15 @@ function registerCleanup(this: (() => void)[], cleanup: Cleanup) {
   this.push(cleanup);
 }
 
-function createStreamSource<T>(this: (() => void)[], source: AsyncIterable<T>): Stream<T> {
-  return createStreamFromAsyncIterable(source, this);
+// The stream only stands for the iterable in the plugin's data. The iterable
+// is read when the stream is serialized, one value per accepted chunk.
+function createStreamSource<T>(
+  this: WeakMap<Stream<unknown>, AsyncIterable<unknown>>,
+  source: AsyncIterable<T>,
+): Stream<T> {
+  const stream = createStream<T>();
+  this.set(stream, source);
+  return stream;
 }
 
 // Runs every cleanup even if one throws, and returns the first error.
@@ -135,6 +145,7 @@ function runCleanups(ctx: SerializerContext): { error: unknown } | undefined {
 
 export function createSerializerContext(options: SerializerContextOptions): SerializerContext {
   const cleanups: Cleanup[] = [];
+  const sources = new WeakMap<Stream<unknown>, AsyncIterable<unknown>>();
 
   return {
     alive: true,
@@ -150,11 +161,12 @@ export function createSerializerContext(options: SerializerContextOptions): Seri
     plainObjectPlugins: getPlainObjectPlugins(options.plugins),
     compactArrayBufferViews: !!options.compactArrayBufferViews,
     cleanups,
+    sources,
     writer: createByteWriter(),
 
     pluginContext: {
       addCleanup: registerCleanup.bind(cleanups),
-      streamSource: createStreamSource.bind(cleanups) as <T>(source: AsyncIterable<T>) => Stream<T>,
+      streamSource: createStreamSource.bind(sources) as <T>(source: AsyncIterable<T>) => Stream<T>,
     },
   };
 }
@@ -527,6 +539,84 @@ function serializeLiveStream(ctx: SerializerContext, current: LiveStream<unknown
   return id;
 }
 
+function noop(): void {
+  // Nothing to do once the last event is sent.
+}
+
+/**
+ * Sends an async iterable as a stream. The next value is pulled only after
+ * `onSerialize` has accepted the chunk of the previous one, as the JSON stream
+ * mode does. `identity` is the value the stream's id is registered under.
+ */
+function serializeAsyncSource(
+  ctx: SerializerContext,
+  identity: unknown,
+  source: AsyncIterable<unknown>,
+): number {
+  const id = createID(ctx, identity);
+  pushPendingState(ctx);
+  writeByteNode(ctx, SerovalBinaryType.Stream, id, 0);
+
+  const depth = CURRENT_DEPTH;
+  const iterator = source[SYM_ASYNC_ITERATOR]();
+  let active = true;
+
+  // Ends the stream without another event. The iterator is returned once.
+  function stop(): void {
+    if (active) {
+      active = false;
+      Promise.resolve()
+        .then(async () => {
+          await iterator.return?.();
+        })
+        .catch(noop);
+    }
+  }
+
+  function end(type: LiveEventType, value: unknown): void {
+    active = false;
+    serializeLiveEvent(ctx, depth, id, type, value, noop);
+    popPendingState(ctx);
+  }
+
+  function onResult(result: IteratorResult<unknown>): void {
+    if (!active) {
+      return;
+    }
+    if (result.done) {
+      end(SerovalBinaryType.StreamReturn, result.value);
+    } else if (
+      serializeLiveEvent(ctx, depth, id, SerovalBinaryType.StreamNext, result.value, pull) !== NIL
+    ) {
+      // The value was never sent, so stop the source, as the JSON stream mode
+      // does. The error is already reported, and the stream never ends.
+      stop();
+      popPendingState(ctx);
+    }
+  }
+
+  function onFailure(error: unknown): void {
+    if (active) {
+      end(SerovalBinaryType.StreamThrow, error);
+    }
+  }
+
+  function pull(): void {
+    if (!active || !ctx.alive) {
+      return;
+    }
+    // `next` may throw, or return a result that is not a promise. Both are
+    // handled after the current traversal, like a settled promise.
+    new Promise<IteratorResult<unknown>>((resolve) => {
+      resolve(iterator.next());
+    }).then(onResult, onFailure);
+  }
+
+  ctx.cleanups.push(stop);
+  pull();
+  return id;
+}
+
 function serializeSequence(ctx: SerializerContext, value: Sequence) {
   const id = createID(ctx, value);
   const writer = writeNode(ctx, SerovalBinaryType.Sequence, id, UINT + UINT);
@@ -553,9 +643,9 @@ function serializeIterator(ctx: SerializerContext, sequence: Sequence) {
   return id;
 }
 
-function serializeAsyncIterator(ctx: SerializerContext, stream: Stream<unknown>) {
+function serializeAsyncIterator(ctx: SerializerContext, iterable: AsyncIterable<unknown>) {
   const id = createID(ctx, {});
-  const source = serialize(ctx, stream);
+  const source = serializeAsyncSource(ctx, {}, iterable);
   writeRefNode(ctx, SerovalBinaryType.AsyncIterator, id, source);
   return id;
 }
@@ -597,13 +687,7 @@ function serializeProperties(ctx: SerializerContext, id: number, properties: obj
     const key = serialize(ctx, SYM_ASYNC_ITERATOR);
     let value: number;
     try {
-      value = serializeAsyncIterator(
-        ctx,
-        createStreamFromAsyncIterable(
-          properties as unknown as AsyncIterable<unknown>,
-          ctx.cleanups,
-        ),
-      );
+      value = serializeAsyncIterator(ctx, properties as unknown as AsyncIterable<unknown>);
     } catch (error) {
       throw addErrorPath(error, 'Symbol.asyncIterator');
     }
@@ -1076,6 +1160,10 @@ function serializeObject(ctx: SerializerContext, value: object): number {
     if (isStream(value)) {
       if (isLiveStream(value)) {
         return serializeLiveStream(ctx, value as unknown as LiveStream<unknown>);
+      }
+      const source = ctx.sources.get(value);
+      if (source) {
+        return serializeAsyncSource(ctx, value, source);
       }
       return serializeStream(ctx, value);
     }

@@ -139,7 +139,7 @@ If a cleanup throws, the first error goes to `onError`. Calling the function aga
 `onError` receives the error itself, for example a `SerovalUnsupportedTypeError`. Binary mode does not wrap it in a `SerovalParserError`. A seroval error has a [`path`](./errors.md#where-it-failed) to the part of the value that failed. For a value that a promise or stream sends later, the path starts at that value. An error that your code threw, such as from a getter, reaches `onError` unchanged and has no path. A seroval error that cannot take a path, because it is frozen or already has a `path` that is not an array, is wrapped in a `SerovalParserError` that has the path, with the original as `cause`.
 
 - **The root value fails.** For example, it contains a function. The bytes written so far are still sent, but they have no root, so the receiver rejects them. Sources that already started are stopped, and `onDone` is not called.
-- **A later value fails.** For example, a promise resolves to a function. That result is not sent, and the rest of the value continues. `onDone` still runs. The receiver rejects the payload when the input ends, because that promise never settled.
+- **A later value fails.** For example, a promise resolves to a function. That result is not sent, and the rest of the value continues. `onDone` still runs. If the value came from an async iterable, the serializer also stops reading it and calls its `return` method, as the JSON stream mode does. The receiver rejects the payload when the input ends, because that promise never settled.
 - **A cleanup throws** after every value settled. `onError` receives the first error, and `onDone` is not called.
 
 ## Deserializing
@@ -284,7 +284,7 @@ When a value fails, the serializer sends the nodes it wrote before it calls `onE
 
 ## Live streams
 
-A [live stream](./streams-and-iterables.md#live-streams) is sent one event at a time. If `onSerialize` returns a promise, the event behind that chunk is accepted only after the promise resolves, so the producer waits for the transport. Other chunks are not held back.
+A [live stream](./streams-and-iterables.md#live-streams) is sent one event at a time. If `onSerialize` returns a promise, the event behind that chunk is accepted only after the promise resolves, so the producer waits for the transport. An async iterable, and a stream that a plugin made with `ctx.streamSource`, are read the same way: the next value is pulled only after the chunk of the previous one is accepted. Other chunks, such as settled promises and events of a `createStream` stream, are not held back.
 
 ```js
 import { createLiveStream } from 'seroval';
