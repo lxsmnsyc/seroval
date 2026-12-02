@@ -227,7 +227,6 @@ const endpoint = createEndpoint(fromNodeWorker(worker), { format: binaryFormat }
 - Both ends must use the same format. The endpoints do not check it, and a call to an end with the other format never completes.
 - The messages that carry values hold a `Uint8Array`. A port that sends them with `postMessage` needs no change. A port that sends text, such as a WebSocket, must send the bytes itself.
 - Every plugin in `plugins` needs a [`binary` section](./writing-plugins.md#binary-mode). The channel and generator plugins of rpc have one.
-- The credit window does not hold back a plain async iterable. Binary mode does not wait for the transport on one, so it is sent as fast as it produces items.
 
 ## Channels in values
 

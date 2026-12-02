@@ -131,7 +131,6 @@ Streams:
 - Streams get the window only inside arrays, plain objects, maps and sets. A stream anywhere else, such as inside a plugin value, stops after `window` items.
 - A cancel for a call that still waits for `serve` is lost, and the call runs. A `notify` cannot be cancelled.
 - The window counts seroval's `StreamNext` nodes, which seroval does not export. JSON mode reads the node type from the message. `binaryFormat` reads the last node of each chunk after the first.
-- In binary mode the window does not hold back a plain async iterable, which is sent at once.
 
 Channels:
 
