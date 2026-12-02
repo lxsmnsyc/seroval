@@ -2,11 +2,14 @@ import type { SerovalNode } from 'seroval/shared';
 import { createPlugin } from 'seroval/shared';
 import * as v from 'seroval/validator';
 
-// Carries a thenable abort reason. The controller promise cannot fulfill with
-// the thenable itself: that would adopt it, and a thenable fulfillment is
-// rejected while decoding.
+// The controller promise cannot fulfill with a thenable: that adopts it, and
+// a thenable fulfillment is rejected while decoding. The factory also unwraps
+// any object that already owns this key, so those reasons are wrapped too.
 const ABORT_REASON = '__serovalAbortReason';
 
+// `hasOwnProperty` is required in this function: `toString` embeds the source
+// and that text is eval'd without downleveling. `Object.hasOwn` is ES2022.
+// oxlint-disable prefer-object-has-own
 const PROMISE_TO_ABORT_SIGNAL = (promise: Promise<unknown>): AbortController => {
   const controller = new AbortController();
   // Shorthand method so the source embedded by `toString` stays in the
@@ -14,7 +17,9 @@ const PROMISE_TO_ABORT_SIGNAL = (promise: Promise<unknown>): AbortController => 
   const sink = {
     done(value: unknown): void {
       controller.abort(
-        value !== null && typeof value === 'object' && Object.hasOwn(value, '__serovalAbortReason')
+        value !== null &&
+          typeof value === 'object' &&
+          Object.prototype.hasOwnProperty.call(value, '__serovalAbortReason')
           ? Reflect.get(value, '__serovalAbortReason')
           : value,
       );
@@ -24,6 +29,7 @@ const PROMISE_TO_ABORT_SIGNAL = (promise: Promise<unknown>): AbortController => 
   promise.then(sink.done, sink.done);
   return controller;
 };
+// oxlint-enable prefer-object-has-own
 
 // Resolves with no value. Passing `signal.reason` to `resolve` would adopt a
 // thenable reason.
@@ -42,10 +48,13 @@ async function whenAborted(signal: AbortSignal): Promise<void> {
 }
 
 function abortFulfillment(reason: unknown): unknown {
+  if (reason === null || (typeof reason !== 'object' && typeof reason !== 'function')) {
+    return reason;
+  }
+  // The factory unwraps every object that owns the key, not only a thenable.
   if (
-    reason !== null &&
-    (typeof reason === 'object' || typeof reason === 'function') &&
-    typeof (reason as { then?: unknown }).then === 'function'
+    typeof (reason as { then?: unknown }).then === 'function' ||
+    Object.hasOwn(reason, ABORT_REASON)
   ) {
     return { [ABORT_REASON]: reason };
   }

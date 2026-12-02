@@ -370,6 +370,19 @@ describe('AbortSignal', () => {
       expect(back.reason).toBeInstanceOf(Promise);
       await expect(back.reason).rejects.toThrow('no');
     });
+    it('keeps an abort reason that already owns the wrapper key', async () => {
+      const controller = new AbortController();
+      const reason = { __serovalAbortReason: 1, other: 2 };
+      const pending = streamCrossJSON<AbortSignal>(controller.signal, {
+        plugins: [AbortSignalPlugin],
+      });
+      setTimeout(() => {
+        controller.abort(reason);
+      });
+      const back = await pending;
+      expect(back.aborted).toBe(true);
+      expect(back.reason).toEqual(reason);
+    });
   });
   describe('malformed input', () => {
     it('rejects a controller source that is not a Promise', () => {
