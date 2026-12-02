@@ -367,8 +367,26 @@ function deserializeNumberValue(ctx: DeserializerContext): number {
   return value;
 }
 
-function deserializePreamble(ctx: DeserializerContext) {
-  ctx.littleEndian = (deserializeByte(ctx) as SerovalEndianness) === SerovalEndianness.LE;
+function deserializePreamble(ctx: DeserializerContext): void {
+  switch (deserializeByte(ctx) as SerovalEndianness) {
+    case SerovalEndianness.LE:
+      ctx.littleEndian = true;
+      break;
+    case SerovalEndianness.BE:
+      ctx.littleEndian = false;
+      break;
+    default:
+      throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.Preamble);
+  }
+}
+
+// Reads a byte that is only ever `0` or `1`.
+function deserializeBit(ctx: DeserializerContext, type: SerovalBinaryType): number {
+  const value = deserializeByte(ctx);
+  if (value > 1) {
+    throw new SerovalMalformedBinaryTypeError(type);
+  }
+  return value;
 }
 
 function upsert(ctx: DeserializerContext, id: number, value: unknown) {
@@ -935,6 +953,9 @@ async function deserializeObjectFlagInner(
 function deserializeObjectFlag(ctx: DeserializerContext) {
   const object = deserializeRefOf(ctx, SerovalBinaryType.ObjectFlag, FLAG_TARGETS);
   const flag = deserializeByte(ctx) as SerovalObjectFlags;
+  if (flag > SerovalObjectFlags.Frozen) {
+    throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.ObjectFlag);
+  }
 
   const entry = ctx.refs.pendingResolvers.get(object);
   if (!entry) {
@@ -962,7 +983,7 @@ function deserializeArray(ctx: DeserializerContext) {
 
 function deserializeStream(ctx: DeserializerContext) {
   const id = deserializeId(ctx, SerovalBinaryType.Stream);
-  const live = deserializeByte(ctx);
+  const live = deserializeBit(ctx, SerovalBinaryType.Stream);
   // A live stream keeps its history only until the first listener, then
   // forwards values without storing them, like the JSON live receiver.
   upsert(ctx, id, new Stream<unknown>(live === 1 ? 1 : undefined));

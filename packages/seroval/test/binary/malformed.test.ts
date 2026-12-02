@@ -381,6 +381,47 @@ describe('binary malformed input', () => {
       await expectRejected(attempt);
     });
 
+    it('rejects an unknown byte order in the preamble', async () => {
+      for (const endianness of [0, 3, 255]) {
+        const attempt = feed([
+          node(TYPE.Preamble, endianness),
+          constant(1, CONSTANT.Null),
+          root(1),
+        ]);
+        await expectRejected(attempt);
+      }
+    });
+
+    it('accepts a big-endian preamble', async () => {
+      const value = new Uint8Array(8);
+      new DataView(value.buffer).setFloat64(0, 42, false);
+      const big = new Uint8Array(4);
+      new DataView(big.buffer).setUint32(0, 1, false);
+      const attempt = feed([
+        node(TYPE.Preamble, 2),
+        node(TYPE.Number, big, value),
+        node(TYPE.Root, big),
+      ]);
+      expect((await attempt.value).value).toBe(42);
+      expect(attempt.errors).toEqual([]);
+    });
+
+    it('rejects an unknown Stream live byte', async () => {
+      const attempt = feed([
+        preamble(),
+        node(11, u32(1), 2),
+        root(1),
+        constant(2, CONSTANT.Undefined),
+        node(14, u32(1), u32(2)),
+      ]);
+      await expectRejected(attempt);
+    });
+
+    it('rejects an unknown ObjectFlag value', async () => {
+      const attempt = feed([preamble(), objectNode(1), pending(1, 0), objectFlag(1, 4), root(1)]);
+      await expectRejected(attempt);
+    });
+
     it('rejects a truncated node', async () => {
       const attempt = feed([preamble(), node(TYPE.Number, u32(1), f64(1))]);
       await expectRejected(attempt);
