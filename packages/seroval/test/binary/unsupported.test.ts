@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Feature } from '../../src';
+import { Feature, SerovalUnknownTypedArrayError } from '../../src';
 import { captureSerializeError, roundtrip } from './utils';
 
 function makeDeepObject(depth: number): Record<string, unknown> {
@@ -29,6 +29,13 @@ describe('binary unsupported values', () => {
   it('rejects WeakMap', async () => {
     const error = await captureSerializeError(new WeakMap());
     expect(error).toBeInstanceOf(Error);
+  });
+
+  // `Float16Array` has no tag, so it must fail as in the JSON modes instead of
+  // arriving as a plain object.
+  it.skipIf(typeof Float16Array === 'undefined')('rejects Float16Array', async () => {
+    const error = await captureSerializeError(new Float16Array([1.5, 2]));
+    expect(error).toBeInstanceOf(SerovalUnknownTypedArrayError);
   });
 
   it('respects depthLimit', async () => {

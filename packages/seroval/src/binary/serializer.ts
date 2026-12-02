@@ -14,7 +14,11 @@ import {
   type TypedArrayValue,
 } from '../core/constants';
 import { getObjectClass } from '../core/context/parser';
-import { SerovalDepthLimitError, SerovalUnsupportedTypeError } from '../core/errors';
+import {
+  SerovalDepthLimitError,
+  SerovalUnknownTypedArrayError,
+  SerovalUnsupportedTypeError,
+} from '../core/errors';
 import { isLiveStream, type LiveStream } from '../core/live-stream';
 import { OpaqueReference } from '../core/opaque-reference';
 import { getReferenceID } from '../core/reference';
@@ -962,11 +966,14 @@ function serializeObjectPhase2(
     if (isTypedArray(current)) {
       return serializeTypedArray(ctx, current, true);
     }
-    if (
-      currentFeatures & Feature.BigIntTypedArray &&
-      (current instanceof BigInt64Array || current instanceof BigUint64Array)
-    ) {
-      return serializeBigIntTypedArray(ctx, current, true);
+    if (current instanceof BigInt64Array || current instanceof BigUint64Array) {
+      if (currentFeatures & Feature.BigIntTypedArray) {
+        return serializeBigIntTypedArray(ctx, current, true);
+      }
+    } else {
+      // A view with no tag, such as `Float16Array`, fails as in the JSON
+      // modes instead of being sent as a plain object.
+      throw new SerovalUnknownTypedArrayError();
     }
   }
   // Generator functions don't have a global constructor
