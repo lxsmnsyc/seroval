@@ -69,8 +69,8 @@
     "vitest": "^5.0.5"
   },
   "peerDependencies": {
-    "@seroval/transport": "^0.1.1",
-    "seroval": "^1.8.0"
+    "@seroval/transport": "^0.2.0",
+    "seroval": "^1.9.0"
   },
   "engines": {
     "node": ">=20"

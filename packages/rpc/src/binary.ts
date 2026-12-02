@@ -15,6 +15,8 @@ const STREAM_NEXT_SIZE = 9;
  * True when a chunk ends with a `StreamNext` node. The first chunk of a value
  * starts with the preamble, so it is never an item. Every later chunk is one
  * settled promise or one stream event, and ends with the node of that event.
+ * Stream items replayed into the first chunk are not counted. The gate clamps
+ * credit at 0, so this is harmless.
  */
 function isStreamItem(message: unknown[]): boolean {
   const data = message[2];
