@@ -33,6 +33,11 @@
       "require": "./dist/index.cjs",
       "default": "./dist/index.js"
     },
+    "./binary": {
+      "import": "./dist/binary.js",
+      "require": "./dist/binary.cjs",
+      "default": "./dist/binary.js"
+    },
     "./node": {
       "import": "./dist/node.js",
       "require": "./dist/node.cjs",
@@ -64,8 +69,8 @@
     "vitest": "^5.0.5"
   },
   "peerDependencies": {
-    "@seroval/transport": "^0.1.1",
-    "seroval": "^1.8.0"
+    "@seroval/transport": "^0.2.0",
+    "seroval": "^1.9.0"
   },
   "engines": {
     "node": ">=20"

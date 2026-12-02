@@ -55,6 +55,7 @@ Inside a function, `this` is a `CallContext`:
 | --- | --- |
 | `plugins` | seroval plugins for the values in calls and results. Both sides need the same plugins. |
 | `onCall(call, next)` | Wraps every incoming call. See [`onCall`](../rpc.md#oncall). |
+| `format` | How values become messages. Defaults to JSON. Pass `binaryFormat` from `@seroval/rpc/binary` to use [binary mode](../rpc.md#binary-mode). Both sides need the same format. |
 | `window` | The most stream items the other side may send before this side has consumed them. Defaults to 16. It must be a positive integer, or `createEndpoint` throws a `RangeError`. |
 
 Each side can serve a root and connect to the other side's root, so calls go in both directions. `T` in `connect<T>()` is not checked against what the other side serves.
@@ -62,6 +63,18 @@ Each side can serve a root and connect to the other side's root, so calls go in 
 - `serve` throws a `TypeError` for a value not made by `createChannel`, an `RpcTransportError` when called twice, and an `RpcClosedError` after the endpoint closed.
 - Calls that arrive before `serve` wait for it.
 - After `serve`, a call to a channel this side does not own fails with `RpcClosedError`. A notify to one is dropped.
+
+### Formats
+
+An `EndpointFormat` is what `format` takes. `binaryFormat` is the only one besides the JSON default.
+
+| Member | Description |
+| --- | --- |
+| `createWriter(options)` | Returns a transport `Writer` that sends each value through `options.send`, and reports a value that failed to `options.onError`. |
+| `createReader(options)` | Returns a transport `Reader` for the messages of the writer. |
+| `isStreamItem(message)` | True when a data message carries one more item of a stream. The credit window counts these. |
+
+`options.plugins` holds the plugins of the endpoint. With `binaryFormat`, each needs a `binary` section.
 
 ## Ports
 
@@ -117,7 +130,7 @@ Streams:
 - A result stream the caller never reads stays held on the other side until the endpoint closes. Its producer stops after `window` items. Read it, call `return()` on it, or cancel the call.
 - Streams get the window only inside arrays, plain objects, maps and sets. A stream anywhere else, such as inside a plugin value, stops after `window` items.
 - A cancel for a call that still waits for `serve` is lost, and the call runs. A `notify` cannot be cancelled.
-- The window counts seroval's `StreamNext` nodes (node type 32), which seroval does not export.
+- The window counts seroval's `StreamNext` nodes, which seroval does not export. JSON mode reads the node type from the message. `binaryFormat` reads the last node of each chunk after the first.
 
 Channels:
 
@@ -134,7 +147,7 @@ Generators:
 
 Other:
 
-- Buffers are copied into the message. There is no transfer of an `ArrayBuffer` to the other side.
+- Buffers are copied into the message. There is no transfer of an `ArrayBuffer` to the other side, in binary mode too.
 - `endpoint.close(reason)` ignores the reason. Calls in flight fail with `RpcClosedError`.
 - A channel is not closed when it is garbage collected.
 

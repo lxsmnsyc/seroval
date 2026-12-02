@@ -1,6 +1,7 @@
 /* oxlint-disable typescript/explicit-function-return-type, typescript/no-unsafe-assignment, typescript/no-unsafe-type-assertion, typescript/no-unsafe-call, typescript/no-unsafe-member-access, typescript/no-explicit-any, typescript/require-await, typescript/no-unsafe-return, typescript/no-unsafe-argument, no-unreachable-loop -- the tests call names the types forbid and read the messages. */
 import { describe, expect, it } from 'vitest';
-import { createChannel, createEndpoint } from '../../src/index';
+import { createChannel } from '../../src/index';
+import { createEndpoint } from '../format';
 import { createPair, settle } from '../streaming/pair';
 
 const CREDIT = 4;

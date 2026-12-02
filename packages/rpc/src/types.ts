@@ -1,4 +1,5 @@
 import type { Plugin } from 'seroval';
+import type { Message, Reader, Writer } from '@seroval/transport';
 
 /**
  * A cancel signal that needs no Web API. rpc makes the one a called function
@@ -69,8 +70,33 @@ export interface IncomingCall {
   context: CallContext;
 }
 
+/** What a format hands the endpoint to write values with. */
+export interface FormatWriterOptions {
+  plugins: Plugin<any, any>[];
+  /** Sends a message. Returns a promise that holds the source back, or nothing. */
+  send(message: Message<any>): Promise<void> | undefined;
+  /** Receives the error of a value that failed while it was written. */
+  onError(error: unknown, key: string): void;
+}
+
+/**
+ * How an endpoint turns values into transport messages and back. The default
+ * is JSON. `@seroval/rpc/binary` exports the binary one.
+ */
+export interface EndpointFormat {
+  createWriter(options: FormatWriterOptions): Writer;
+  createReader(options: { plugins: Plugin<any, any>[] }): Reader;
+  /** True when a data message carries one more item of a stream. */
+  isStreamItem(message: Message<any>): boolean;
+}
+
 export interface EndpointOptions {
   plugins?: Plugin<any, any>[];
+  /**
+   * The format of the messages. Both ends must use the same one. Defaults to
+   * JSON. Plugins in `plugins` need a `binary` section for the binary format.
+   */
+  format?: EndpointFormat;
   /** Wraps every incoming call. Call `next` to run the function. */
   onCall?(call: IncomingCall, next: () => Promise<unknown>): Promise<unknown>;
   /** How many items of a stream the reader allows in flight. */

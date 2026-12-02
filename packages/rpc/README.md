@@ -87,6 +87,7 @@ search.close();
 - `createChannel(functions)` makes a channel. `run(name, ...args)` calls a function and resolves with its result, and `notify(name, ...args)` does not wait.
 - `createEndpoint(port)` ties channels to one port. `serve(channel)` exposes the root, and `connect()` returns the other side's root.
 - `@seroval/rpc/node` adapts a `worker_threads` `Worker` or `parentPort`, and `@seroval/rpc/post-message` a web `Worker` or a `MessagePort`. Any object with `send` and `onMessage` works as a port.
+- `@seroval/rpc/binary` exports `binaryFormat`. Pass it as `createEndpoint(port, { format: binaryFormat })` on both ends to send values in seroval's binary mode.
 - Arguments and results can hold promises, async iterables, channels and generators. Async iterables stream with a credit window, so a slow reader holds back the producer.
 - A native generator in a value becomes a two-way `AsyncGenerator`. The value passed to `next(value)` reaches the `yield` on the other side.
 - `channel.with({ signal }).run(...)` cancels a call when the signal aborts, and the called function sees `this.signal` abort. `createRpcSignal()` makes a signal with no Web API.

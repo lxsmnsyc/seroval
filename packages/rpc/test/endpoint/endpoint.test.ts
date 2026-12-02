@@ -2,13 +2,8 @@
 import { MessageChannel } from 'node:worker_threads';
 import { createReference } from 'seroval';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  RpcClosedError,
-  RpcRemoteError,
-  RpcTransportError,
-  createChannel,
-  createEndpoint,
-} from '../../src/index';
+import { RpcClosedError, RpcRemoteError, RpcTransportError, createChannel } from '../../src/index';
+import { createEndpoint } from '../format';
 import type { CallContext, Channel, ChannelOptions, Endpoint, Port } from '../../src/index';
 import { inspectEndpoint } from '../../src/endpoint';
 import { fromNodeWorker } from '../../src/node';

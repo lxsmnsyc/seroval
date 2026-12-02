@@ -14,11 +14,12 @@ npm install seroval @seroval/transport @seroval/rpc
 
 | Entry point | Exports |
 | --- | --- |
-| `@seroval/rpc` | `createChannel`, `createEndpoint`, `createRpcSignal`, `RpcClosedError`, `RpcTransportError`, `RpcRemoteError`, and the types `Channel`, `Caller`, `CallContext`, `Functions`, `RemoteFunction`, `ChannelOptions`, `Endpoint`, `EndpointOptions`, `IncomingCall`, `Port`, `RpcSignal`, `RpcSignalController`. |
+| `@seroval/rpc` | `createChannel`, `createEndpoint`, `createRpcSignal`, `RpcClosedError`, `RpcTransportError`, `RpcRemoteError`, and the types `Channel`, `Caller`, `CallContext`, `Functions`, `RemoteFunction`, `ChannelOptions`, `Endpoint`, `EndpointFormat`, `EndpointOptions`, `FormatWriterOptions`, `IncomingCall`, `Port`, `RpcSignal`, `RpcSignalController`. |
+| `@seroval/rpc/binary` | `binaryFormat`, the [binary format](#binary-mode) for `EndpointOptions.format`. |
 | `@seroval/rpc/node` | [`fromNodeWorker`](./rpc/reference.md#ports), for a `worker_threads` `Worker` or `parentPort`. |
 | `@seroval/rpc/post-message` | [`fromMessagePort`](./rpc/reference.md#ports), for a web `Worker`, a `MessagePort` or the worker's own scope, and the type `MessagePortLike`. |
 
-The core uses no Web or Node API. Only the two port entry points do.
+The core uses no Web or Node API. Only the two port entry points do. `@seroval/rpc/binary` needs `seroval/binary` and `@seroval/transport/binary`, which an app that never imports it does not bundle.
 
 ## A search index in a worker
 
@@ -210,6 +211,22 @@ const producer = createChannel({
 ```
 
 A native generator or async generator in a value does not stream this way. It becomes a [two-way generator](#two-way-generators). Wrap it in a plain object with `Symbol.asyncIterator`, as above, to get the one-way stream with the window.
+
+## Binary mode
+
+By default an endpoint sends values as JSON. Pass `binaryFormat` from `@seroval/rpc/binary` to send them in seroval's [binary mode](./binary-mode.md) instead. Binary mode sends `ArrayBuffer` contents, strings and numbers as bytes, without base64.
+
+```ts
+import { createEndpoint } from '@seroval/rpc';
+import { binaryFormat } from '@seroval/rpc/binary';
+import { fromNodeWorker } from '@seroval/rpc/node';
+
+const endpoint = createEndpoint(fromNodeWorker(worker), { format: binaryFormat });
+```
+
+- Both ends must use the same format. The endpoints do not check it, and a call to an end with the other format never completes.
+- The messages that carry values hold a `Uint8Array`. A port that sends them with `postMessage` needs no change. A port that sends text, such as a WebSocket, must send the bytes itself.
+- Every plugin in `plugins` needs a [`binary` section](./writing-plugins.md#binary-mode). The channel and generator plugins of rpc have one.
 
 ## Channels in values
 

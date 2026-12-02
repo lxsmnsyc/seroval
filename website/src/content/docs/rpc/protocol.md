@@ -16,6 +16,8 @@ rpc sends the [transport messages](../transport/protocol.md#message-format) `0`,
 | `[6, id, side]` | Close the channel `id`. `side` is `0` when a holder closed it and `1` when the owner did. |
 | `[7, key]` | The caller cancelled the call under `key`. |
 
+The format sets the `data` of message `0`. In JSON mode it is a `SerovalNode`. With `binaryFormat` it is a `Uint8Array` of [binary mode](../binary-mode.md) bytes, so a port must carry bytes. The control messages `3` to `7` are the same in both formats. The two ends must use the same format.
+
 A call is the value `[channelId, name, args]`, with a `1` after them for a notify. A result is `[callKey, value]`, and a failure is `[callKey, { name, message }, 1]`. The protocol version is 1, and an endpoint that receives another version fails with `RpcTransportError`.
 
 ## Related

@@ -1,12 +1,7 @@
 /* oxlint-disable typescript/no-unsafe-type-assertion, typescript/require-await -- the generators have no await, and the tests name types the endpoint cannot see. */
 import { describe, expect, it } from 'vitest';
-import {
-  RpcClosedError,
-  RpcRemoteError,
-  createChannel,
-  createEndpoint,
-  createRpcSignal,
-} from '../../src/index';
+import { RpcClosedError, RpcRemoteError, createChannel, createRpcSignal } from '../../src/index';
+import { createEndpoint } from '../format';
 import type { CallContext, Endpoint, EndpointOptions, RpcSignal } from '../../src/index';
 import { inspectEndpoint, inspectStreaming } from '../../src/endpoint';
 import { createPair, settle } from './pair';

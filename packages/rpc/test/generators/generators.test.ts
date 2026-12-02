@@ -1,7 +1,8 @@
 /* oxlint-disable typescript/explicit-function-return-type, typescript/no-unsafe-assignment, typescript/no-unsafe-type-assertion, typescript/no-unsafe-call, typescript/no-unsafe-member-access, typescript/no-explicit-any, typescript/require-await, typescript/no-unsafe-return, typescript/no-unsafe-argument, no-unreachable-loop -- the tests call names the types forbid and read internals. */
 import { describe, expect, it } from 'vitest';
 import type { Port } from '../../src/index';
-import { RpcClosedError, createChannel, createEndpoint } from '../../src/index';
+import { RpcClosedError, createChannel } from '../../src/index';
+import { createEndpoint } from '../format';
 import { inspectEndpoint } from '../../src/endpoint';
 import { createPair, settle } from '../streaming/pair';
 
