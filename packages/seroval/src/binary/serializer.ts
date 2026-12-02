@@ -140,7 +140,8 @@ export function createSerializerContext(options: SerializerContextOptions): Seri
     alive: true,
     pending: 0,
     refs: options.refs ?? new Map(),
-    depthLimit: options.depthLimit ?? DEFAULT_DEPTH_LIMIT,
+    // oxlint-disable-next-line prefer-nullish-coalescing -- A zero limit falls back to the default.
+    depthLimit: options.depthLimit || DEFAULT_DEPTH_LIMIT,
     features: options.features ?? ALL_ENABLED ^ (options.disabledFeatures || 0),
     onSerialize: options.onSerialize,
     onDone: options.onDone,
