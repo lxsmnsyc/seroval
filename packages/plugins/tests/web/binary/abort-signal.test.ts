@@ -66,6 +66,54 @@ describe('binary AbortSignal', () => {
     expect(result.value.reason).toBe('go');
   });
 
+  it('keeps a Promise abort reason that arrives while the signal is live', async () => {
+    const controller = new AbortController();
+    const handle = startSerialize(controller.signal, PLUGINS);
+    const result = await startDeserialize<AbortSignal>(handle.transport, PLUGINS);
+
+    controller.abort(Promise.resolve('later'));
+    await handle.done;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(result.value.aborted).toBe(true);
+    expect(result.value.reason).toBeInstanceOf(Promise);
+    await expect(result.value.reason).resolves.toBe('later');
+  });
+
+  it('keeps a rejected Promise abort reason', async () => {
+    const controller = new AbortController();
+    const handle = startSerialize(controller.signal, PLUGINS);
+    const result = await startDeserialize<AbortSignal>(handle.transport, PLUGINS);
+
+    const reason = Promise.reject(new Error('no'));
+    reason.catch(() => {});
+    controller.abort(reason);
+    await handle.done;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(result.value.aborted).toBe(true);
+    expect(result.value.reason).toBeInstanceOf(Promise);
+    await expect(result.value.reason).rejects.toThrow('no');
+  });
+
+  it('keeps a live abort reason that already owns the wrapper key', async () => {
+    const controller = new AbortController();
+    const handle = startSerialize(controller.signal, PLUGINS);
+    const result = await startDeserialize<AbortSignal>(handle.transport, PLUGINS);
+
+    const reason = { __serovalAbortReason: 1, other: 2 };
+    controller.abort(reason);
+    await handle.done;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(result.value.aborted).toBe(true);
+    expect(result.value.reason).toEqual(reason);
+  });
+
   it('keeps the serialization open while the signal is live', async () => {
     const controller = new AbortController();
     const handle = startSerialize(controller.signal, PLUGINS);
@@ -74,7 +122,9 @@ describe('binary AbortSignal', () => {
     void handle.done.then(() => {
       finished = true;
     });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
     expect(finished).toBe(false);
 
     controller.abort();
