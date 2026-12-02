@@ -1,8 +1,12 @@
-import { assert, describe, expect, it } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
 import {
   SerovalDepthLimitError,
   SerovalError,
+  type SerovalNode,
+  SerovalParserError,
   SerovalUnsupportedTypeError,
+  createLiveStream,
+  createPlugin,
   createStream,
 } from '../../src';
 import { formatErrorPath } from '../../src/core/context/error-path';
@@ -120,5 +124,111 @@ describe('binary error paths', () => {
     const error = await captureSerializeError({ users: [{ avatar: new WeakMap() }] });
     assert(error instanceof Error);
     expect(error.message).toContain('At ' + formatErrorPath(['users', 0, 'avatar']));
+  });
+
+  it('cancels a live stream with the error that was thrown', async () => {
+    const onCancel = vi.fn<(reason: unknown) => void>();
+    const { stream, producer } = createLiveStream<unknown>({ onCancel });
+    const pending = captureSerializeError({ s: stream });
+    const cause = new Error('getter bug');
+    await producer
+      .write({
+        get a(): never {
+          throw cause;
+        },
+      })
+      .catch(() => {
+        // The write is rejected with the same error.
+      });
+    expect(await pending).toBe(cause);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onCancel.mock.calls[0][0]).toBe(cause);
+  });
+
+  it('names the keys of a plugin payload', async () => {
+    class Box {
+      constructor(public inner: unknown) {}
+    }
+    const BoxPlugin = createPlugin<Box, { inner: SerovalNode }, { inner: unknown }>({
+      tag: 'test-box',
+      test: (value) => value instanceof Box,
+      parse: {
+        sync: (value, ctx) => ({ inner: ctx.parse(value.inner) }),
+        async: async (value, ctx) => ({ inner: await ctx.parse(value.inner) }),
+        stream: (value, ctx) => ({ inner: ctx.parse(value.inner) }),
+      },
+      serialize: () => '0',
+      deserialize: () => new Box(0),
+      binary: {
+        serialize: (value) => ({ inner: value.inner }),
+        deserialize: (value) => new Box(value.inner),
+      },
+    });
+    const error = await captureSerializeError(
+      { list: [new Box({ deep: new WeakMap() })] },
+      { plugins: [BoxPlugin] },
+    );
+    expect(getPath(error)).toEqual(['list', 0, 'inner', 'deep']);
+  });
+
+  it('hands onError a plain error from a plugin as it was thrown', async () => {
+    class Bad {
+      readonly tag = 'bad';
+    }
+    const cause = new Error('plugin bug');
+    const BadPlugin = createPlugin<Bad, { tag: SerovalNode }, null>({
+      tag: 'test-bad',
+      test: (value) => value instanceof Bad,
+      parse: {
+        sync: (value, ctx) => ({ tag: ctx.parse(value.tag) }),
+        async: async (value, ctx) => ({ tag: await ctx.parse(value.tag) }),
+        stream: (value, ctx) => ({ tag: ctx.parse(value.tag) }),
+      },
+      serialize: () => '0',
+      deserialize: () => new Bad(),
+      binary: {
+        serialize() {
+          throw cause;
+        },
+        deserialize: () => new Bad(),
+      },
+    });
+    const error = await captureSerializeError({ p: new Bad() }, { plugins: [BadPlugin] });
+    expect(error).toBe(cause);
+  });
+
+  // As in the JSON stream mode, a seroval error that cannot take a path is
+  // wrapped in a `SerovalParserError` that has the path.
+  describe('seroval errors that cannot take a path', () => {
+    function build(thrown: unknown): unknown {
+      return {
+        a: [
+          {
+            get b(): never {
+              throw thrown;
+            },
+          },
+        ],
+      };
+    }
+
+    it('wraps a frozen seroval error with its path', async () => {
+      const original = Object.freeze(new SerovalUnsupportedTypeError(1));
+      const error = await captureSerializeError(build(original));
+      expect(error).toBeInstanceOf(SerovalParserError);
+      assert(error instanceof SerovalError);
+      expect(error.cause).toBe(original);
+      expect(original.path).toBeUndefined();
+      expect(getPath(error)).toEqual(['a', 0, 'b']);
+    });
+
+    it('wraps a seroval error with a string path and keeps it', async () => {
+      const original = Object.assign(new SerovalUnsupportedTypeError(1), { path: '/tmp/x' });
+      const error = await captureSerializeError(build(original));
+      assert(error instanceof SerovalError);
+      expect(error.cause).toBe(original);
+      expect(original.path).toBe('/tmp/x');
+      expect(getPath(error)).toEqual(['a', 0, 'b']);
+    });
   });
 });

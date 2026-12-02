@@ -483,7 +483,8 @@ function serializeLiveEvent(
     serialized = serializeWithDepth(ctx, depth, value);
   } catch (error) {
     reportError(ctx, error);
-    return error;
+    // The stream is cancelled with what was thrown, not a path wrapper.
+    return unwrapPathError(error);
   }
   writeRefNode(ctx, type, id, serialized);
   let result: void | PromiseLike<void>;
