@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import * as binary from '../../src/binary';
+import { type SerovalNode, type Stream, createPlugin } from '../../src';
 import { roundtrip, startDeserialize, startSerialize } from './utils';
 
 const EXAMPLE = {
@@ -96,5 +98,129 @@ describe('binary AsyncIterable', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     stop();
     await handle.done;
+  });
+});
+
+// The next value is pulled only after `onSerialize` accepts the chunk of the
+// previous one, as in the JSON stream mode.
+describe('binary AsyncIterable backpressure', () => {
+  async function tick(): Promise<void> {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  }
+
+  function serializeHeld(
+    value: unknown,
+    plugins?: binary.SerializeOptions['plugins'],
+  ): { releases: (() => void)[]; chunks: Uint8Array[] } {
+    const releases: (() => void)[] = [];
+    const chunks: Uint8Array[] = [];
+    binary.serialize(value, {
+      refs: new Map(),
+      plugins,
+      async onSerialize(bytes) {
+        chunks.push(bytes);
+        await new Promise<void>((resolve) => {
+          releases.push(resolve);
+        });
+      },
+      onDone() {},
+      onError() {},
+    });
+    return { releases, chunks };
+  }
+
+  function countingSource(): { pulled: () => number; iterable: AsyncIterable<number> } {
+    let pulled = 0;
+    return {
+      pulled: () => pulled,
+      iterable: {
+        [Symbol.asyncIterator]() {
+          return {
+            async next() {
+              pulled++;
+              return await Promise.resolve({ done: pulled > 3, value: pulled });
+            },
+          };
+        },
+      },
+    };
+  }
+
+  it('pulls the next value of an async iterable after the chunk is accepted', async () => {
+    const source = countingSource();
+    const { releases } = serializeHeld({ items: source.iterable });
+    await tick();
+    expect(source.pulled()).toBe(1);
+    // Release the root chunk and the first item.
+    for (const release of releases.splice(0)) {
+      release();
+    }
+    await tick();
+    expect(source.pulled()).toBe(2);
+  });
+
+  it('pulls the next value of a plugin stream source after the chunk is accepted', async () => {
+    class Feed {
+      constructor(public source: AsyncIterable<number>) {}
+    }
+    const FeedPlugin = createPlugin<Feed, { s: SerovalNode }, { values: Stream<number> }>({
+      tag: 'test-feed',
+      test: (value) => value instanceof Feed,
+      parse: {
+        sync: (_value, ctx) => ({ s: ctx.parse(0) }),
+        async: async (_value, ctx) => ({ s: await ctx.parse(0) }),
+        stream: (_value, ctx) => ({ s: ctx.parse(0) }),
+      },
+      serialize: () => '0',
+      deserialize: () => new Feed(countingSource().iterable),
+      binary: {
+        serialize: (value, ctx) => ({ values: ctx.streamSource(value.source) }),
+        deserialize: () => new Feed(countingSource().iterable),
+      },
+    });
+    const source = countingSource();
+    const { releases } = serializeHeld(new Feed(source.iterable), [FeedPlugin]);
+    await tick();
+    expect(source.pulled()).toBe(1);
+    for (const release of releases.splice(0)) {
+      release();
+    }
+    await tick();
+    expect(source.pulled()).toBe(2);
+  });
+
+  it('returns the iterator when serialization stops', async () => {
+    let returned = 0;
+    const iterable: AsyncIterable<number> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next: async () => await Promise.resolve({ done: false, value: 1 }),
+          async return() {
+            returned++;
+            return await Promise.resolve({ done: true, value: undefined });
+          },
+        };
+      },
+    };
+    const abort = binary.serialize(
+      { items: iterable },
+      {
+        refs: new Map(),
+        // Chunks are never accepted, so the source is not drained.
+        onSerialize: async () => {
+          await new Promise<void>(() => {
+            // Never accepted.
+          });
+        },
+        onDone() {},
+        onError() {},
+      },
+    );
+    await tick();
+    abort();
+    await tick();
+    expect(returned).toBe(1);
   });
 });

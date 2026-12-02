@@ -284,7 +284,7 @@ When a value fails, the serializer sends the nodes it wrote before it calls `onE
 
 ## Live streams
 
-A [live stream](./streams-and-iterables.md#live-streams) is sent one event at a time. If `onSerialize` returns a promise, the event behind that chunk is accepted only after the promise resolves, so the producer waits for the transport. Other chunks are not held back.
+A [live stream](./streams-and-iterables.md#live-streams) is sent one event at a time. If `onSerialize` returns a promise, the event behind that chunk is accepted only after the promise resolves, so the producer waits for the transport. An async iterable, and a stream that a plugin made with `ctx.streamSource`, are read the same way: the next value is pulled only after the chunk of the previous one is accepted. Other chunks, such as settled promises and events of a `createStream` stream, are not held back.
 
 ```js
 import { createLiveStream } from 'seroval';
