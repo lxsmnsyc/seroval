@@ -13,7 +13,7 @@ import {
   SerovalTemporalType,
   type TypedArrayValue,
 } from '../core/constants';
-import { getObjectClass } from '../core/context/parser';
+import { addErrorPath, getObjectClass, unwrapPathError } from '../core/context/parser';
 import {
   SerovalDepthLimitError,
   SerovalUnknownTypedArrayError,
@@ -204,7 +204,9 @@ function reportError(ctx: SerializerContext, error: unknown): void {
   send(ctx);
   // A write that fails reports its own error and stops serialization.
   if (alive === ctx.alive) {
-    ctx.onError(error);
+    // A wrapper made only to carry a path around an error of the user is not
+    // for the user: `onError` gets what was thrown, as in the stream mode.
+    ctx.onError(unwrapPathError(error));
   }
 }
 
@@ -387,14 +389,19 @@ function serializeArray(ctx: SerializerContext, value: unknown[]) {
   writeUintNode(ctx, SerovalBinaryType.Array, id, len);
 
   let pending = 0;
-  for (let i = 0; i < len; i++) {
-    if (i in value) {
-      const item = serialize(ctx, value[i]);
-      const writer = writeNode(ctx, SerovalBinaryType.ArrayAssign, id, UINT + UINT);
-      writeUint(writer, i);
-      writeUint(writer, item);
-      pending++;
+  let i = 0;
+  try {
+    for (; i < len; i++) {
+      if (i in value) {
+        const item = serialize(ctx, value[i]);
+        const writer = writeNode(ctx, SerovalBinaryType.ArrayAssign, id, UINT + UINT);
+        writeUint(writer, i);
+        writeUint(writer, item);
+        pending++;
+      }
     }
+  } catch (error) {
+    throw addErrorPath(error, i);
   }
   serializePending(ctx, id, pending);
   serializeObjectFlag(ctx, id, value);
@@ -525,9 +532,14 @@ function serializeSequence(ctx: SerializerContext, value: Sequence) {
   writeInt(writer, value.t);
   writeInt(writer, value.d);
   const length = value.v.length;
-  for (let i = 0; i < length; i++) {
-    const item = serialize(ctx, value.v[i]);
-    writeRefNode(ctx, SerovalBinaryType.SequencePush, id, item);
+  let i = 0;
+  try {
+    for (; i < length; i++) {
+      const item = serialize(ctx, value.v[i]);
+      writeRefNode(ctx, SerovalBinaryType.SequencePush, id, item);
+    }
+  } catch (error) {
+    throw addErrorPath(error, i);
   }
   serializePending(ctx, id, length);
   return id;
@@ -555,27 +567,45 @@ function serializeProperty(ctx: SerializerContext, id: number, key: number, valu
 function serializeProperties(ctx: SerializerContext, id: number, properties: object) {
   const keys = Object.keys(properties);
   let pending = keys.length;
-  for (let i = 0; i < pending; i++) {
-    const key = keys[i];
-    serializeProperty(ctx, id, serialize(ctx, key), (properties as Record<string, unknown>)[key]);
+  let i = 0;
+  try {
+    for (; i < pending; i++) {
+      const key = keys[i];
+      serializeProperty(ctx, id, serialize(ctx, key), (properties as Record<string, unknown>)[key]);
+    }
+  } catch (error) {
+    throw addErrorPath(error, keys[i]);
   }
 
   // Check special properties, symbols in this case
   if (SYM_ITERATOR in properties) {
     const key = serialize(ctx, SYM_ITERATOR);
-    const value = serializeIterator(
-      ctx,
-      createSequenceFromIterable(properties as unknown as Iterable<unknown>),
-    );
+    let value: number;
+    try {
+      value = serializeIterator(
+        ctx,
+        createSequenceFromIterable(properties as unknown as Iterable<unknown>),
+      );
+    } catch (error) {
+      throw addErrorPath(error, 'Symbol.iterator');
+    }
     writePairNode(ctx, SerovalBinaryType.ObjectAssign, id, key, value);
     pending++;
   }
   if (SYM_ASYNC_ITERATOR in properties) {
     const key = serialize(ctx, SYM_ASYNC_ITERATOR);
-    const value = serializeAsyncIterator(
-      ctx,
-      createStreamFromAsyncIterable(properties as unknown as AsyncIterable<unknown>, ctx.cleanups),
-    );
+    let value: number;
+    try {
+      value = serializeAsyncIterator(
+        ctx,
+        createStreamFromAsyncIterable(
+          properties as unknown as AsyncIterable<unknown>,
+          ctx.cleanups,
+        ),
+      );
+    } catch (error) {
+      throw addErrorPath(error, 'Symbol.asyncIterator');
+    }
     writePairNode(ctx, SerovalBinaryType.ObjectAssign, id, key, value);
     pending++;
   }
@@ -636,7 +666,12 @@ function serializeErrorProperties(ctx: SerializerContext, id: number, value: Err
 
 function serializeBoxed(ctx: SerializerContext, value: object) {
   const id = createID(ctx, value);
-  const boxed = serialize(ctx, value.valueOf());
+  let boxed: number;
+  try {
+    boxed = serialize(ctx, value.valueOf());
+  } catch (error) {
+    throw addErrorPath(error, 'valueOf');
+  }
   writeRefNode(ctx, SerovalBinaryType.Boxed, id, boxed);
   return id;
 }
@@ -657,12 +692,16 @@ function serializeViewBuffer(
   value: ArrayBufferView,
   compact: boolean,
 ): number {
-  return serialize(
-    ctx,
-    compact
-      ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)
-      : value.buffer,
-  );
+  try {
+    return serialize(
+      ctx,
+      compact
+        ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)
+        : value.buffer,
+    );
+  } catch (error) {
+    throw addErrorPath(error, 'buffer');
+  }
 }
 
 function serializeTypedArray(
@@ -721,10 +760,20 @@ function serializeDataView(
 function serializeMap(ctx: SerializerContext, value: Map<unknown, unknown>) {
   const id = createID(ctx, value);
   writeNode(ctx, SerovalBinaryType.Map, id, 0);
-  for (const [key, val] of value.entries()) {
-    const serializedKey = serialize(ctx, key);
-    const serializedValue = serialize(ctx, val);
-    writePairNode(ctx, SerovalBinaryType.MapSet, id, serializedKey, serializedValue);
+  let i = 0;
+  // Which half of the failing entry threw.
+  let side: 'key' | 'value' = 'key';
+  try {
+    for (const [key, val] of value.entries()) {
+      side = 'key';
+      const serializedKey = serialize(ctx, key);
+      side = 'value';
+      const serializedValue = serialize(ctx, val);
+      writePairNode(ctx, SerovalBinaryType.MapSet, id, serializedKey, serializedValue);
+      i++;
+    }
+  } catch (error) {
+    throw addErrorPath(error, i, side);
   }
   serializePending(ctx, id, value.size);
   return id;
@@ -733,9 +782,15 @@ function serializeMap(ctx: SerializerContext, value: Map<unknown, unknown>) {
 function serializeSet(ctx: SerializerContext, value: Set<unknown>) {
   const id = createID(ctx, value);
   writeNode(ctx, SerovalBinaryType.Set, id, 0);
-  for (const key of value.keys()) {
-    const serialized = serialize(ctx, key);
-    writeRefNode(ctx, SerovalBinaryType.SetAdd, id, serialized);
+  let i = 0;
+  try {
+    for (const key of value.keys()) {
+      const serialized = serialize(ctx, key);
+      writeRefNode(ctx, SerovalBinaryType.SetAdd, id, serialized);
+      i++;
+    }
+  } catch (error) {
+    throw addErrorPath(error, i);
   }
   serializePending(ctx, id, value.size);
   return id;

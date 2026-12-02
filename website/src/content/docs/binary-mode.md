@@ -136,7 +136,7 @@ If a cleanup throws, the first error goes to `onError`. Calling the function aga
 
 ### When serialization fails
 
-`onError` receives the error itself, for example a `SerovalUnsupportedTypeError`. Binary mode does not wrap it in a `SerovalParserError`.
+`onError` receives the error itself, for example a `SerovalUnsupportedTypeError`. Binary mode does not wrap it in a `SerovalParserError`. A seroval error has a [`path`](./errors.md#where-it-failed) to the part of the value that failed. For a value that a promise or stream sends later, the path starts at that value. An error that your code threw, such as from a getter, reaches `onError` unchanged and has no path.
 
 - **The root value fails.** For example, it contains a function. The bytes written so far are still sent, but they have no root, so the receiver rejects them. Sources that already started are stopped, and `onDone` is not called.
 - **A later value fails.** For example, a promise resolves to a function. That result is not sent, and the rest of the value continues. `onDone` still runs. The receiver rejects the payload when the input ends, because that promise never settled.
