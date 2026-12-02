@@ -6,6 +6,7 @@ import type { Channel, Functions } from '../types';
 const CHANNEL_TAG = '@seroval/rpc/Channel';
 
 type ChannelNode = { i: SerovalNode };
+type ChannelData = { i: number };
 
 /** What the plugin asks of the endpoint that owns it. */
 export interface ChannelHooks {
@@ -27,7 +28,7 @@ function refuseSerialize(): never {
 
 /** Makes the plugin that writes a channel as its ID, for one endpoint. */
 export function createChannelPlugin(hooks: ChannelHooks): Plugin<Channel<Functions>, ChannelNode> {
-  return createPlugin<Channel<Functions>, ChannelNode>({
+  return createPlugin<Channel<Functions>, ChannelNode, ChannelData>({
     tag: CHANNEL_TAG,
     test(value) {
       return hooks.isChannel(value);
@@ -47,6 +48,16 @@ export function createChannelPlugin(hooks: ChannelHooks): Plugin<Channel<Functio
     validate: { i: isChannelId },
     deserialize(node, ctx) {
       return hooks.receiveChannel(ctx.deserialize<number>(node.i));
+    },
+    binary: {
+      // The ID is a plain number, which binary mode carries as it is.
+      serialize(value) {
+        return { i: hooks.sendChannel(value) };
+      },
+      validate: { i: isChannelId },
+      deserialize(data) {
+        return hooks.receiveChannel(data.i);
+      },
     },
   });
 }

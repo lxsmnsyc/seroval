@@ -1,6 +1,7 @@
 /* oxlint-disable typescript/promise-function-async, typescript/no-unsafe-type-assertion, typescript/no-unnecessary-type-assertion, typescript/unbound-method -- calls must start in order, so they return promises without async; generic channels need casts at the type boundary. */
 import { createJSONReader, createJSONWriter } from '@seroval/transport';
 import type { Message } from '@seroval/transport';
+import type { Plugin } from 'seroval';
 import {
   closeOwner,
   finishOwner,
@@ -18,7 +19,14 @@ import { watchStreams } from './streaming/watch';
 import { createRpcSignal } from './signal';
 import type { RpcSignalController } from './signal';
 import { RpcClosedError, RpcRemoteError, RpcTransportError } from './errors';
-import type { Channel, Endpoint, EndpointOptions, Functions, RpcSignal } from './types';
+import type {
+  Channel,
+  Endpoint,
+  EndpointFormat,
+  EndpointOptions,
+  Functions,
+  RpcSignal,
+} from './types';
 
 /**
  * A runtime-neutral port: the only thing the core knows about the connection.
@@ -185,6 +193,13 @@ function createRemoteError(description: unknown): Error {
   return new RpcRemoteError(name, message);
 }
 
+/** The default format: seroval's cross-reference JSON. */
+const JSON_FORMAT: EndpointFormat = {
+  createWriter: createJSONWriter,
+  createReader: createJSONReader,
+  isStreamItem,
+};
+
 /** Ties a channel table and the transport to one port. */
 export function createEndpoint(port: Port, options: EndpointOptions = {}): Endpoint {
   // Channels this side made and sent, and channels the other side sent.
@@ -194,6 +209,7 @@ export function createEndpoint(port: Port, options: EndpointOptions = {}): Endpo
   const pending = new Map<string, PendingCall>();
   // Calls that run here, by the key they arrived under.
   const running = new Map<string, RunningCall>();
+  const format = options.format ?? JSON_FORMAT;
   const window = resolveWindow(options.window);
   const gate = createCreditGate();
   // Sends that wait for hello, and incoming calls that wait for serve.
@@ -228,7 +244,7 @@ export function createEndpoint(port: Port, options: EndpointOptions = {}): Endpo
   function sendTransport(message: Message): Promise<void> | undefined {
     sendMessage(message);
     if (message[0] === 0) {
-      return isStreamItem(message) ? gate.sent(message[1]) : undefined;
+      return format.isStreamItem(message) ? gate.sent(message[1]) : undefined;
     }
     // The value ended or failed, so nothing waits for credit anymore.
     gate.end(message[1]);
@@ -236,7 +252,7 @@ export function createEndpoint(port: Port, options: EndpointOptions = {}): Endpo
   }
 
   // The plugin writes a channel as its ID, and resolves an ID to a receiver.
-  const plugins = [
+  const plugins: Plugin<any, any>[] = [
     createChannelPlugin({
       isChannel: (value) => getOwnerCore(value) !== undefined,
       sendChannel: registerChannel,
@@ -246,7 +262,7 @@ export function createEndpoint(port: Port, options: EndpointOptions = {}): Endpo
     createGeneratorPlugin({ sendChannel: registerChannel, receiveChannel: resolveChannel }),
     ...(options.plugins ?? []),
   ];
-  const writer = createJSONWriter({
+  const writer = format.createWriter({
     plugins,
     send: sendTransport,
     onError(error, key) {
@@ -257,7 +273,7 @@ export function createEndpoint(port: Port, options: EndpointOptions = {}): Endpo
       }
     },
   });
-  const reader = createJSONReader({ plugins });
+  const reader = format.createReader({ plugins });
 
   /** Sends a value under the writer's next key. */
   function pushValue(value: unknown): PushResult {

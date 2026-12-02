@@ -8,6 +8,7 @@ import type { Channel, Functions } from '../types';
 const GENERATOR_TAG = '@seroval/rpc/Generator';
 
 type GeneratorNode = { i: SerovalNode };
+type GeneratorData = { i: number };
 type AnyGenerator =
   | Generator<unknown, unknown, unknown>
   | AsyncGenerator<unknown, unknown, unknown>;
@@ -136,7 +137,7 @@ export function createGeneratorPlugin(hooks: GeneratorHooks): Plugin<AnyGenerato
   function sendGenerator(value: AnyGenerator): number {
     return hooks.sendChannel(createGeneratorChannel(value));
   }
-  return createPlugin<AnyGenerator, GeneratorNode>({
+  return createPlugin<AnyGenerator, GeneratorNode, GeneratorData>({
     tag: GENERATOR_TAG,
     test: isNativeGenerator,
     parse: {
@@ -154,6 +155,15 @@ export function createGeneratorPlugin(hooks: GeneratorHooks): Plugin<AnyGenerato
     validate: { i: isChannelId },
     deserialize(node, ctx) {
       return wrapChannel(hooks.receiveChannel(ctx.deserialize<number>(node.i))) as AnyGenerator;
+    },
+    binary: {
+      serialize(value) {
+        return { i: sendGenerator(value) };
+      },
+      validate: { i: isChannelId },
+      deserialize(data) {
+        return wrapChannel(hooks.receiveChannel(data.i)) as AnyGenerator;
+      },
     },
   });
 }

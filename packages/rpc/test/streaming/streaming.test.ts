@@ -1,12 +1,7 @@
 /* oxlint-disable typescript/no-unsafe-type-assertion, typescript/require-await -- the generators have no await, and the tests name types the endpoint cannot see. */
 import { describe, expect, it } from 'vitest';
-import {
-  RpcClosedError,
-  RpcRemoteError,
-  createChannel,
-  createEndpoint,
-  createRpcSignal,
-} from '../../src/index';
+import { RpcClosedError, RpcRemoteError, createChannel, createRpcSignal } from '../../src/index';
+import { FORMAT, createEndpoint } from '../format';
 import type { CallContext, Endpoint, EndpointOptions, RpcSignal } from '../../src/index';
 import { inspectEndpoint, inspectStreaming } from '../../src/endpoint';
 import { createPair, settle } from './pair';
@@ -134,8 +129,12 @@ function setup(options: EndpointOptions = {}, clientOptions: EndpointOptions = o
   };
 }
 
+// Binary mode does not wait for the transport on a plain async iterable, so it
+// is sent at once and these tests, which need the producer to wait, do not apply.
+const itHeld = it.skipIf(FORMAT === 'binary');
+
 describe('the credit window', () => {
-  it('holds a fast producer back while the reader does not read', async () => {
+  itHeld('holds a fast producer back while the reader does not read', async () => {
     const { streams, probe } = setup({ window: 4 });
     const items = (await streams.run('count', 1000)) as AsyncIterable<number>;
     await settle();
@@ -153,7 +152,7 @@ describe('the credit window', () => {
     expect(probe.finished).toBe(true);
   });
 
-  it('works with a window of one', async () => {
+  itHeld('works with a window of one', async () => {
     const { streams, probe } = setup({ window: 1 });
     const items = (await streams.run('count', 20)) as AsyncIterable<number>;
     await settle();
@@ -254,7 +253,7 @@ describe('leaving a stream', () => {
     expect(error).not.toHaveProperty('cause');
   });
 
-  it('fails a stream in flight with RpcClosedError when the endpoint closes', async () => {
+  itHeld('fails a stream in flight with RpcClosedError when the endpoint closes', async () => {
     const { streams, client } = setup({ window: 2 });
     const items = (await streams.run('count', 1000)) as AsyncIterable<number>;
     await settle();
@@ -316,29 +315,35 @@ describe('cancelling a call', () => {
 });
 
 describe('the window of each end', () => {
-  it('writes with the window the reader advertised, host window 2 and client window 16', async () => {
-    const { streams, probe } = setup({ window: 2 }, { window: 16 });
-    const items = (await streams.run('count', 20)) as AsyncIterable<number>;
-    await settle();
-    expect(probe.produced).toBe(16);
-    let total = 0;
-    for await (const item of items) {
-      total += item;
-    }
-    expect(total).toBe(190);
-  });
+  itHeld(
+    'writes with the window the reader advertised, host window 2 and client window 16',
+    async () => {
+      const { streams, probe } = setup({ window: 2 }, { window: 16 });
+      const items = (await streams.run('count', 20)) as AsyncIterable<number>;
+      await settle();
+      expect(probe.produced).toBe(16);
+      let total = 0;
+      for await (const item of items) {
+        total += item;
+      }
+      expect(total).toBe(190);
+    },
+  );
 
-  it('writes with the window the reader advertised, host window 16 and client window 2', async () => {
-    const { streams, probe } = setup({ window: 16 }, { window: 2 });
-    const items = (await streams.run('count', 20)) as AsyncIterable<number>;
-    await settle();
-    expect(probe.produced).toBe(2);
-    let total = 0;
-    for await (const item of items) {
-      total += item;
-    }
-    expect(total).toBe(190);
-  });
+  itHeld(
+    'writes with the window the reader advertised, host window 16 and client window 2',
+    async () => {
+      const { streams, probe } = setup({ window: 16 }, { window: 2 });
+      const items = (await streams.run('count', 20)) as AsyncIterable<number>;
+      await settle();
+      expect(probe.produced).toBe(2);
+      let total = 0;
+      for await (const item of items) {
+        total += item;
+      }
+      expect(total).toBe(190);
+    },
+  );
 });
 
 describe('cancelling and closing with streams', () => {

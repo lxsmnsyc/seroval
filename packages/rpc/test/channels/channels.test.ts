@@ -1,6 +1,7 @@
 /* oxlint-disable typescript/explicit-function-return-type, typescript/no-unsafe-assignment, typescript/strict-void-return, typescript/no-explicit-any, typescript/no-unsafe-type-assertion, typescript/require-await -- the tests call names the types forbid and read internals. */
 import { describe, expect, it, vi } from 'vitest';
-import { RpcClosedError, RpcTransportError, createChannel, createEndpoint } from '../../src/index';
+import { RpcClosedError, RpcTransportError, createChannel } from '../../src/index';
+import { createEndpoint } from '../format';
 import type { Channel, ChannelOptions } from '../../src/index';
 import { getOwnerCore } from '../../src/channel';
 import { inspectEndpoint } from '../../src/endpoint';
