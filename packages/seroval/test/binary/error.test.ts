@@ -11,6 +11,23 @@ describe('binary Error', () => {
     expect(value.stack).toBe(source.stack);
   });
 
+  // The JSON modes send `'' + message`, so a message that is not a string
+  // arrives as its string form instead of failing on the receiver.
+  it('sends a message that is not a string as a string', async () => {
+    const source = new Error('boom');
+    Object.defineProperty(source, 'message', { value: 5 });
+    const { value } = await roundtrip<Error>(source);
+    expect(value.message).toBe('5');
+  });
+
+  it('sends an AggregateError message that is not a string as a string', async () => {
+    const source = new AggregateError([], 'boom');
+    Object.defineProperty(source, 'message', { value: 5 });
+    const { value } = await roundtrip<AggregateError>(source);
+    expect(value).toBeInstanceOf(AggregateError);
+    expect(value.message).toBe('5');
+  });
+
   it('supports every built-in Error constructor', async () => {
     const source = [
       new EvalError('eval'),
