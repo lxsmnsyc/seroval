@@ -54,6 +54,11 @@ const MAX_REGEXP_SOURCE_LENGTH = 20_000;
 // Same limit as JSON mode.
 const MAX_REGEXP_PROPERTY_ESCAPES = 32;
 const REGEXP_PROPERTY_ESCAPE = /\\[pP]\{/g;
+// The emoji properties of strings (`\p{RGI_Emoji}` and its sequences, `v`
+// mode only) cost the engine many times more than other property escapes,
+// so each one takes this many units of the budget. Same as JSON mode.
+const REGEXP_EMOJI_ESCAPE_COST = 16;
+const REGEXP_EMOJI_ESCAPE = /\\p\{RGI_Emoji/g;
 
 // Same as the default `maxArrayBufferLength` of the deserializer.
 const MAX_TYPED_ARRAY_LENGTH = 1_000_000;
@@ -1388,7 +1393,9 @@ function deserializeRegExp(ctx: DeserializerContext) {
   if (/[uv]/.test(actualFlags)) {
     const escapes = actualPattern.match(REGEXP_PROPERTY_ESCAPE);
     if (escapes) {
-      ctx.regexpPropertyEscapes -= escapes.length;
+      const emoji = actualPattern.match(REGEXP_EMOJI_ESCAPE);
+      ctx.regexpPropertyEscapes -=
+        escapes.length + (emoji ? emoji.length * (REGEXP_EMOJI_ESCAPE_COST - 1) : 0);
       if (ctx.regexpPropertyEscapes < 0) {
         throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.RegExp);
       }
