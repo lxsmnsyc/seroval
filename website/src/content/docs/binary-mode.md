@@ -1,6 +1,7 @@
 ---
 title: Binary mode
 description: Send values as Uint8Array chunks with binary.serialize, and decode them without running code with binary.deserialize.
+type: concept
 ---
 
 Binary mode encodes a value as `Uint8Array` chunks instead of a string or a JSON tree. It streams like [`crossSerializeStream`](./streaming.md), and its decoder runs no code, like [`fromJSON`](./json.md). It is exported from `seroval/binary`:
@@ -109,10 +110,11 @@ The first chunk holds the object and a pending promise. `fromByteStream` returns
 | `disabledFeatures` | `number` | `0` | [`Feature`](./compatibility.md#feature-flags) flags to turn off, combined with `\|`. |
 | `features` | `number` | all features | The features to turn on, as a bit mask. Overrides `disabledFeatures`. |
 | `depthLimit` | `number` | `64` | Maximum nesting depth. |
+| `compactArrayBufferViews` | `boolean` | `false` | Send each view with a copy of its own bytes at offset 0, instead of its whole `ArrayBuffer`. Views then stop sharing a buffer. |
 
 The synchronous part of the value is sent as one chunk, before `binary.serialize` returns. Each settled promise and each stream event is sent as one more chunk. A value with no promises or streams calls `onDone` before `binary.serialize` returns.
 
-Views are always sent with their whole `ArrayBuffer`. Binary mode has no `compactArrayBufferViews` option.
+By default, a view is sent with its whole `ArrayBuffer` and its offset, so views that share a buffer still share it after decoding.
 
 ### Stopping
 
@@ -147,7 +149,7 @@ If a cleanup throws, the first error goes to `onError`. Calling the function aga
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `read()` | function | required | Returns a promise for the next chunk, or for `undefined` at the end of the input. |
-| `onError(error)` | function | required | Runs when the input is invalid or a value cannot be rebuilt. |
+| `onError(error)` | function | required | Runs when the input is invalid or a value cannot be rebuilt. It receives the error itself, such as the error a plugin's `deserialize` threw, not a `SerovalDeserializationError`. |
 | `refs` | `ReferenceMap` | a new map | The map from `binary.createReferenceMap()`. Share one to [resolve references between payloads](#sharing-references-between-payloads). |
 | `plugins` | `Plugin[]` | none | Plugins for extra types. They need the same tags as the sender's. |
 | `disabledFeatures` | `number` | `0` | Feature flags to reject. |
@@ -334,3 +336,11 @@ Pass the same plugins on both sides. A value that matches a plugin with no `bina
 The [binary format](./binary-format.md) page describes every node, its byte layout and the rules the decoder checks.
 
 The format can change in a minor release. Both sides must use the same seroval version. See [Compatibility](./compatibility.md#versions).
+
+## Related
+
+- [Binary format](./binary-format.md)
+- [Binary data](./binary-data.md)
+- [Streaming](./streaming.md)
+- [Transport](./transport.md#binary-format)
+- [API reference](./api.md)

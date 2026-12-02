@@ -1,6 +1,7 @@
 ---
 title: Binary format
 description: The wire format of binary mode, with every node type, its byte layout and the rules the decoder checks.
+type: reference
 ---
 
 This page describes the bytes that [`binary.serialize`](./binary-mode.md) writes and `binary.deserialize` reads. You only need it to write your own encoder or decoder, or to debug a payload.
@@ -374,7 +375,7 @@ A typed array over `buffer`, starting at `offset` bytes and `length` elements lo
 | `8` | `Float32Array` |
 | `9` | `Float64Array` |
 
-The serializer always sends the whole backing buffer. It rejects a typed array longer than 1,000,000 elements.
+The serializer sends the whole backing buffer, or with `compactArrayBufferViews` a copy of the view's bytes at offset 0. It rejects a typed array longer than 1,000,000 elements.
 
 ### BigIntTypedArray
 

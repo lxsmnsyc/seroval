@@ -4,6 +4,8 @@ description: Supported types in each mode, feature flags for older runtimes, and
 type: reference
 ---
 
+This page lists the types each mode supports, the feature flags for older runtimes, and how the packages resolve.
+
 ## Supported types
 
 The modes are:
@@ -41,12 +43,12 @@ The modes are:
 | [Isomorphic references](./isomorphic-references.md) | ✅ | ✅ | ✅ | ✅ |
 
 [^regexp]: Requires `Feature.RegExp`, which is on by default. When it is off, a `RegExp` throws `SerovalUnsupportedTypeError`.
-[^bigint]: Requires `Feature.BigIntTypedArray`, which is on by default. When it is off, these arrays throw `SerovalUnsupportedTypeError`.
+[^bigint]: Requires `Feature.BigIntTypedArray`, which is on by default. When it is off, these arrays are sent as iterable plain objects, not as typed arrays.
 [^stack]: The `stack` property is sent only while `Feature.ErrorPrototypeStack` is on.
 [^aggregate]: Sent as an `Error` when `Feature.AggregateError` is off.
 [^temporal]: Requires `Feature.Temporal`, and a runtime that has the `Temporal` global on both sides.
 [^promise]: Sync functions cannot wait for promises, so a promise throws a `SerovalParserError` whose cause is a `SerovalUnsupportedTypeError`.
-[^limit]: Binary mode rejects typed arrays longer than 1,000,000 elements and a `DataView` longer than 1,000,000 bytes. An `ArrayBuffer` has no limit.
+[^limit]: Binary mode rejects typed arrays longer than 1,000,000 elements and a `DataView` longer than 1,000,000 bytes. An `ArrayBuffer` is limited to 1,000,000 bytes by default. Set `maxArrayBufferLength` on `binary.deserialize` to change it.
 [^asynciterable]: Sync functions cannot wait for values, so an async iterable throws a `SerovalParserError` whose cause is a `SerovalUnsupportedTypeError`.
 [^ended]: Sync functions send a stream that has ended with all its events. A stream that is still open throws a `SerovalParserError` whose cause is a `SerovalUnsupportedTypeError`.
 [^live]: Sync functions cannot read a live stream, so it throws a `SerovalParserError` whose cause is a `SerovalUnsupportedTypeError`.
@@ -72,7 +74,7 @@ serialize(value, {
 | `Feature.AggregateError` | `AggregateError` is sent as an `Error`. |
 | `Feature.ErrorPrototypeStack` | The `stack` property of errors is not sent. |
 | `Feature.ObjectAssign` | Output assigns properties one by one instead of calling `Object.assign`. |
-| `Feature.BigIntTypedArray` | `BigInt64Array` and `BigUint64Array` throw. |
+| `Feature.BigIntTypedArray` | `BigInt64Array` and `BigUint64Array` are sent as iterable plain objects. |
 | `Feature.RegExp` | `RegExp` throws when serialized, and is rejected when decoded. |
 | `Feature.Temporal` | `Temporal` values throw when serialized, and are rejected when decoded. |
 | `Feature.ArrowFunction` | Deprecated. It has no effect. |
