@@ -579,33 +579,37 @@ function serializeAsyncSource(
     popPendingState(ctx);
   }
 
+  function onResult(result: IteratorResult<unknown>): void {
+    if (!active) {
+      return;
+    }
+    if (result.done) {
+      end(SerovalBinaryType.StreamReturn, result.value);
+    } else if (
+      serializeLiveEvent(ctx, depth, id, SerovalBinaryType.StreamNext, result.value, pull) !== NIL
+    ) {
+      // The value was never sent, so stop the source, as the JSON stream mode
+      // does. The error is already reported, and the stream never ends.
+      stop();
+      popPendingState(ctx);
+    }
+  }
+
+  function onFailure(error: unknown): void {
+    if (active) {
+      end(SerovalBinaryType.StreamThrow, error);
+    }
+  }
+
   function pull(): void {
     if (!active || !ctx.alive) {
       return;
     }
-    iterator.next().then(
-      (result) => {
-        if (!active) {
-          return;
-        }
-        if (result.done) {
-          end(SerovalBinaryType.StreamReturn, result.value);
-        } else if (
-          serializeLiveEvent(ctx, depth, id, SerovalBinaryType.StreamNext, result.value, pull) !==
-          NIL
-        ) {
-          // The value was never sent, so stop the source. The error is
-          // already reported, and the receiver sees a stream that never ends.
-          stop();
-          popPendingState(ctx);
-        }
-      },
-      (error: unknown) => {
-        if (active) {
-          end(SerovalBinaryType.StreamThrow, error);
-        }
-      },
-    );
+    // `next` may throw, or return a result that is not a promise. Both are
+    // handled after the current traversal, like a settled promise.
+    new Promise<IteratorResult<unknown>>((resolve) => {
+      resolve(iterator.next());
+    }).then(onResult, onFailure);
   }
 
   ctx.cleanups.push(stop);

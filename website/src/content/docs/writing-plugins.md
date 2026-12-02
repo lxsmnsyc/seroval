@@ -139,7 +139,7 @@ Every plugin you pass to binary mode needs a `binary` section. A value that matc
 | Method | Description |
 | --- | --- |
 | `ctx.addCleanup(fn)` | Runs `fn` once serialization ends or is stopped. Use it to release resources the plugin holds. |
-| `ctx.streamSource(iterable)` | Turns an async iterable into a seroval stream that can be part of the data. The iterable is read once the stream is serialized, one value after each chunk `onSerialize` accepts. Serialization stops reading it and calls its `return` method when it ends or is stopped. |
+| `ctx.streamSource(iterable)` | Turns an async iterable into a seroval stream that can be part of the data. The iterable is read once the stream is serialized, one value after each chunk `onSerialize` accepts, and is never opened if the stream is not sent. Do not write to the returned stream yourself. Serialization stops reading it and calls its `return` method when it ends or is stopped. |
 
 This plugin sends a `Countdown` as a stream of numbers. The cleanup stops the timer when serialization is stopped early:
 

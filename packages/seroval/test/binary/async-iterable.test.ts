@@ -223,4 +223,82 @@ describe('binary AsyncIterable backpressure', () => {
     await tick();
     expect(returned).toBe(1);
   });
+
+  async function run(value: unknown): Promise<{ error?: unknown; done: boolean; chunks: number }> {
+    return await new Promise((resolve) => {
+      let chunks = 0;
+      let error: unknown;
+      binary.serialize(value, {
+        refs: new Map(),
+        onSerialize() {
+          chunks++;
+        },
+        onDone() {
+          resolve({ error, done: true, chunks });
+        },
+        onError(failure) {
+          error = failure;
+          // A failure at the end leaves onDone uncalled, so settle here too.
+          setTimeout(() => {
+            resolve({ error, done: false, chunks });
+          }, 10);
+        },
+      });
+    });
+  }
+
+  it('sends a next that throws synchronously as the end of the stream', async () => {
+    const failure = new Error('sync next');
+    const iterable = {
+      [Symbol.asyncIterator]: () => ({
+        next(): never {
+          throw failure;
+        },
+      }),
+    };
+    const { value } = await roundtrip<{ items: AsyncIterable<number> }>({ items: iterable });
+    const iterator = value.items[Symbol.asyncIterator]();
+    await expect(iterator.next()).rejects.toThrow(failure.message);
+  });
+
+  it('accepts a next that returns a result that is not a promise', async () => {
+    let i = 0;
+    const iterable = {
+      [Symbol.asyncIterator]: () => ({
+        next: (): IteratorResult<number> =>
+          i < 2 ? { done: false, value: ++i } : { done: true, value: undefined },
+      }),
+    };
+    const { value } = await roundtrip<{ items: AsyncIterable<number> }>({ items: iterable });
+    const received: number[] = [];
+    for await (const item of value.items) {
+      received.push(item);
+    }
+    expect(received).toEqual([1, 2]);
+  });
+
+  // As in the JSON stream mode, a value that cannot be sent stops the source.
+  it('stops the source after a value that cannot be serialized', async () => {
+    let returned = 0;
+    const values = [1, Symbol('local'), 3];
+    let i = 0;
+    const iterable = {
+      [Symbol.asyncIterator]: () => ({
+        next: async (): Promise<IteratorResult<unknown>> =>
+          await Promise.resolve(
+            i < values.length
+              ? { done: false, value: values[i++] }
+              : { done: true, value: undefined },
+          ),
+        async return(): Promise<IteratorResult<unknown>> {
+          returned++;
+          return await Promise.resolve({ done: true, value: undefined });
+        },
+      }),
+    };
+    const result = await run({ items: iterable });
+    expect(result.error).toBeInstanceOf(Error);
+    expect(i).toBe(2);
+    expect(returned).toBe(1);
+  });
 });
