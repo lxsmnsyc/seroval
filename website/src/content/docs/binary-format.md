@@ -80,7 +80,7 @@ Type bytes are shown in decimal and in hexadecimal, as they appear in a dump. Si
 | 2 | `02` | [`Constant`](#constant) | [Primitives](#primitives) | 6 |
 | 3 | `03` | [`Number`](#number) | [Primitives](#primitives) | 13 |
 | 4 | `04` | [`String`](#string) | [Primitives](#primitives) | 9 + length |
-| 5 | `05` | [`BigInt`](#bigint) | [Primitives](#primitives) | 10 |
+| 5 | `05` | [`BigInt`](#bigint) | [Primitives](#primitives) | 9 + length |
 | 6 | `06` | [`WKSymbol`](#wksymbol) | [Primitives](#primitives) | 6 |
 | 7 | `07` | [`ObjectAssign`](#objectassign) | [Objects](#objects) | 13 |
 | 8 | `08` | [`ArrayAssign`](#arrayassign) | [Collections](#collections) | 13 |
@@ -245,16 +245,16 @@ The top bit of `length` picks the encoding, and the other 31 bits are the number
 
 ### BigInt
 
-Type `5` (`05`). 10 bytes.
+Type `5` (`05`). 9 bytes plus the value's bytes.
 
 | Offset | Field | Type | Description |
 | --- | --- | --- | --- |
 | 0 | type | `byte` | `5` |
 | 1 | id | `id` | The new value. |
-| 5 | negative | `byte` | `1` for a negative value, `0` otherwise. |
-| 6 | digits | `ref` to `String` | The absolute value. See below. |
+| 5 | length | `uint` | The sign bit and the byte count. See below. |
+| 9 | data | `bytes` | The absolute value, most significant byte first. |
 
-A `bigint`. `digits` holds the absolute value's bytes, most significant first, with each byte stored as one character from `\u0000` to `ÿ`. Like any string, it is sent as UTF-8.
+A `bigint`. The top bit of `length` is `1` for a negative value, and the other 31 bits are the number of bytes in `data`. The serializer sends `0n` with no bytes and no leading zero bytes. The decoder also accepts leading zero bytes, and a negative zero, which decodes to `0n`.
 
 ### WKSymbol
 

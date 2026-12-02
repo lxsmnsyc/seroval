@@ -4,6 +4,7 @@ export const NATIVE_LITTLE_ENDIAN =
   /* @__PURE__ */ new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
 const ENCODER = /* @__PURE__ */ new TextEncoder();
+const EMPTY_BYTES = /* @__PURE__ */ new Uint8Array(0);
 // `ignoreBOM` keeps a leading U+FEFF as a character. By default the decoder
 // drops it, so a string or key that starts with one would decode as another.
 const DECODER = /* @__PURE__ */ new TextDecoder('utf-8', { ignoreBOM: true });
@@ -192,30 +193,39 @@ export function decodeStringUTF16(
   return result;
 }
 
-export function encodeBigint(value: bigint): string {
-  // Convert to hex
-  const hex = value.toString(16);
-  // Assume hex is by pairs
-  const size = Math.ceil(hex.length / 2) * 2;
-  // Pad initial
-  const newHex = hex.padStart(size, '0');
+// The top bit of a BigInt node's byte length says the value is negative. The
+// bytes hold the absolute value, most significant first.
+export const BIGINT_NEGATIVE_FLAG = 0x80000000;
 
-  // Encode every pair of hex as a code point
-  let result = '';
-  for (let i = 0; i < size; i += 2) {
-    const sub = newHex.substring(i, i + 2);
-    // parse substring
-    const parsed = Number.parseInt(sub, 16);
-    result += String.fromCharCode(parsed);
-  }
-  return result;
+const HEX_PAIRS: string[] = [];
+for (let i = 0; i < 256; i++) {
+  HEX_PAIRS.push(i.toString(16).padStart(2, '0'));
 }
 
-export function decodeBigint(value: string): bigint {
-  let hex = '';
-  for (let i = 0, len = value.length; i < len; i++) {
-    const code = value.charCodeAt(i);
-    hex += code.toString(16).padStart(2, '0');
+/** Returns the bytes of a non-negative `bigint`, most significant first. */
+export function encodeBigint(value: bigint): Uint8Array {
+  if (value === 0n) {
+    return EMPTY_BYTES;
   }
-  return BigInt('0x' + hex);
+  let hex = value.toString(16);
+  if (hex.length % 2 !== 0) {
+    hex = '0' + hex;
+  }
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0, len = bytes.length; i < len; i++) {
+    bytes[i] = Number.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+/** Reads a non-negative `bigint` from its bytes, most significant first. */
+export function decodeBigint(bytes: Uint8Array): bigint {
+  if (bytes.length === 0) {
+    return 0n;
+  }
+  let hex = '0x';
+  for (let i = 0, len = bytes.length; i < len; i++) {
+    hex += HEX_PAIRS[bytes[i]];
+  }
+  return BigInt(hex);
 }

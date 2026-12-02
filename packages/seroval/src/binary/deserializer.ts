@@ -38,7 +38,15 @@ import {
 } from '../core/symbols';
 import { constructError } from '../core/utils/error';
 import type { Validator } from '../core/validator';
-import { STRING_LENGTH_MASK, decodeBigint, decodeString, decodeStringUTF16 } from './encoder';
+import {
+  BIGINT_NEGATIVE_FLAG,
+  STRING_LENGTH_MASK,
+  decodeBigint,
+  decodeString,
+  decodeStringUTF16,
+} from './encoder';
+
+const BIGINT_LENGTH_MASK = STRING_LENGTH_MASK;
 import { SerovalBinaryType, SerovalEndianness } from './nodes';
 
 const MAX_REGEXP_SOURCE_LENGTH = 20_000;
@@ -199,9 +207,6 @@ export interface DeserializerContext {
   // Array holes the payload may still declare. A hole costs no bytes on the
   // wire but a slot in memory, so their total is capped by `maxArrayLength`.
   arrayHoles: number;
-  // Decoded BigInt values by String id and sign, so BigInt nodes that share a
-  // string decode it once.
-  bigints: Map<number, bigint>;
 }
 
 const EMPTY_BYTES = new Uint8Array(0);
@@ -252,7 +257,6 @@ export function createDeserializerContext(
     subtreeWaits: new Map(),
     regexpPropertyEscapes: MAX_REGEXP_PROPERTY_ESCAPES,
     arrayHoles: maxArrayLength,
-    bigints: new Map(),
     root: {
       resolver: PROMISE_CONSTRUCTOR(),
       found: false,
@@ -712,19 +716,18 @@ function deserializeString(ctx: DeserializerContext) {
 
 function deserializeBigint(ctx: DeserializerContext) {
   const id = deserializeId(ctx, SerovalBinaryType.BigInt);
-  const sign = deserializeByte(ctx);
-  const stringRef = deserializeRef(ctx, SerovalBinaryType.BigInt, SerovalBinaryType.String);
-  // A 10-byte BigInt node can point at a long string that another node
-  // already sent, so the decoded value is cached per string and sign, and
-  // each node costs a lookup instead of a decode.
-  const key = stringRef * 2 + (sign ? 1 : 0);
-  let value = ctx.bigints.get(key);
-  if (value === undefined) {
-    const decoded = decodeBigint(getRefSync(ctx, stringRef) as string);
-    value = sign ? -decoded : decoded;
-    ctx.bigints.set(key, value);
+  const length = deserializeUint(ctx);
+  const value = decodeBigintValue(readBytes(ctx, length & BIGINT_LENGTH_MASK));
+  upsert(ctx, id, (length & BIGINT_NEGATIVE_FLAG) === 0 ? value : -value);
+}
+
+function decodeBigintValue(bytes: Uint8Array): bigint {
+  try {
+    return decodeBigint(bytes);
+  } catch {
+    // The engine throws a `RangeError` for a value above its size limit.
+    throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.BigInt);
   }
-  upsert(ctx, id, value);
 }
 
 function deserializeWKSymbol(ctx: DeserializerContext) {
@@ -1765,15 +1768,15 @@ function assertComplete(ctx: DeserializerContext): void {
   }
 }
 
-// Size of each node in bytes, including its type byte. A String or an
-// ArrayBuffer also carries as many bytes as its length says.
+// Size of each node in bytes, including its type byte. A String, a BigInt or
+// an ArrayBuffer also carries as many bytes as its length says.
 const NODE_SIZE: Record<SerovalBinaryType, number> = {
   [SerovalBinaryType.Preamble]: 2,
   [SerovalBinaryType.Root]: 5,
   [SerovalBinaryType.Constant]: 6,
   [SerovalBinaryType.Number]: 13,
   [SerovalBinaryType.String]: 9,
-  [SerovalBinaryType.BigInt]: 10,
+  [SerovalBinaryType.BigInt]: 9,
   [SerovalBinaryType.WKSymbol]: 6,
   [SerovalBinaryType.ObjectAssign]: 13,
   [SerovalBinaryType.ArrayAssign]: 13,
@@ -1813,7 +1816,7 @@ const NODE_SIZE: Record<SerovalBinaryType, number> = {
 
 /**
  * Returns how many bytes the next node needs, or how many are needed to find
- * that out: a String or an ArrayBuffer stores its length after its id.
+ * that out: a String, a BigInt or an ArrayBuffer stores its length after its id.
  */
 function getNodeSize(ctx: DeserializerContext): number {
   const type = ctx.buffer[ctx.offset] as SerovalBinaryType;
@@ -1822,12 +1825,15 @@ function getNodeSize(ctx: DeserializerContext): number {
   }
   const size = NODE_SIZE[type];
   if (
-    (type === SerovalBinaryType.String || type === SerovalBinaryType.ArrayBuffer) &&
+    (type === SerovalBinaryType.String ||
+      type === SerovalBinaryType.BigInt ||
+      type === SerovalBinaryType.ArrayBuffer) &&
     ensureBuffered(ctx, size)
   ) {
     let length = ctx.view.getUint32(ctx.offset + 5, ctx.littleEndian);
-    // A String's top length bit is its encoding flag.
-    if (type === SerovalBinaryType.String) {
+    // The top length bit of a String is its encoding flag, and of a BigInt
+    // its sign.
+    if (type !== SerovalBinaryType.ArrayBuffer) {
       length &= STRING_LENGTH_MASK;
     }
     // Checked before the bytes are read, so an oversized length is rejected
