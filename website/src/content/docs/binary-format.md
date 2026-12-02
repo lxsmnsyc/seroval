@@ -353,7 +353,7 @@ A value registered with [`createReference`](./isomorphic-references.md). Only it
 
 ## Objects
 
-Objects and errors. All of them except `Boxed` are containers: `ObjectAssign` nodes set their properties, then a `Pending` node closes them.
+Objects and errors. `Object`, `NullConstructor`, `Error` and `AggregateError` are containers: `ObjectAssign` nodes set their properties, then a `Pending` node closes them.
 
 ### Object
 
