@@ -134,6 +134,8 @@ Type `0` (`00`). 2 bytes. Always the first node.
 
 Tells the decoder the byte order of every `int`, `uint` and `number` field that follows.
 
+**Rules:** any other byte order value is malformed.
+
 ### Root
 
 Type `1` (`01`). 5 bytes.
@@ -185,6 +187,8 @@ Changes how `target` can be modified:
 **Sent:** only for a target that is not extensible, right after the target's `Pending` node.
 
 **Decoded:** the flag is applied once the target is complete. Flag `0` is accepted and leaves the target unchanged.
+
+**Rules:** a flag above `3` is malformed.
 
 ## Primitives
 
@@ -649,6 +653,8 @@ Declares a stream that receives values over time, through `StreamNext`, `StreamT
 
 `live` is `1` for a [live stream](./streams-and-iterables.md#live-streams) and `0` for a stream from `createStream` or an async iterable. A live stream is decoded as a stream that keeps its values only until the first listener subscribes. After that, it passes values on without storing them, and a second listener throws.
 
+**Rules:** `live` is `0` or `1`.
+
 ### StreamNext
 
 Type `12` (`0C`). 9 bytes.
@@ -803,7 +809,7 @@ The decoder treats its input as untrusted. Each node's own limits are listed und
 - The type byte of each node is a known node type.
 - An `id` is declared once.
 - A `ref` points to an `id` that was already declared, with a node type that the referencing node accepts.
-- Every enumerated byte, such as a constant, a symbol, an error constructor, a typed array constructor or a `Temporal` type, has a known value.
+- Every enumerated byte has a known value. This covers the byte order, constants, symbols, error constructors, typed array constructors, `Temporal` types and `ObjectFlag` flags. The `Stream` live byte is `0` or `1`.
 - A container gets no assignments after its `Pending` node, only one `Pending` node, and exactly as many assignments as its `Pending` amount.
 - When the input ends:
   - no node is cut off,
