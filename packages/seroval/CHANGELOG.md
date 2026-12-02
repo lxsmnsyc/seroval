@@ -1,5 +1,11 @@
 # seroval
 
+## 1.8.4
+
+### Patch Changes
+
+- 7969ea8: Harden RegExp validation in the deserializer.
+
 ## 1.8.3
 
 ### Patch Changes

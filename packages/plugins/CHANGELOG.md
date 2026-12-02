@@ -1,5 +1,11 @@
 # seroval-plugins
 
+## 1.8.1
+
+### Patch Changes
+
+- 4a1b3a8: An AbortSignal that aborts with a Promise while it is being serialized keeps that Promise as its reason. A rejected Promise no longer fails the serialization.
+
 ## 1.8.0
 
 ### Minor Changes
