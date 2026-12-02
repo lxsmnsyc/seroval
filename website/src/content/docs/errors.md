@@ -13,7 +13,7 @@ Every error that seroval throws because of the data is a `SerovalError`. Each on
 | `name` | The class name, such as `SerovalMalformedNodeError`. |
 | `code` | The code from the [table below](#codes). Codes never change once released. |
 | `step` | `'parse'`, `'serialize'` or `'deserialize'`. Errors that are never wrapped have none. |
-| `path` | Where in the value a parse error happened, as keys and indexes from the root, such as `['users', 0, 'avatar']`. Only parse errors have it. See [Where it failed](#where-it-failed). |
+| `path` | Where in the value a parse error happened, as keys and indexes from the root, such as `['users', 0, 'avatar']`. Only parse errors and errors from `binary.serialize` have it. Deserialization errors have none. See [Where it failed](#where-it-failed). |
 | `cause` | The error that a wrapper caught. |
 
 Some errors add fields with more detail, such as `tag`, `limit`, `nodeType`, `nodeId` or `detail`. The page of each code lists them.
@@ -72,6 +72,8 @@ try {
   // At $.users[0].avatar
 }
 ```
+
+`binary.serialize` adds the same `path` to the error it hands to `onError`. See [When serialization fails](./binary-mode.md#when-serialization-fails).
 
 A number in `path` is an array index, and a string is a property key. The production message leaves the path out, because it may contain keys from the data. Read `error.path` instead.
 
