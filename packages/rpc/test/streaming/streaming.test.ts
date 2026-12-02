@@ -311,35 +311,29 @@ describe('cancelling a call', () => {
 });
 
 describe('the window of each end', () => {
-  it(
-    'writes with the window the reader advertised, host window 2 and client window 16',
-    async () => {
-      const { streams, probe } = setup({ window: 2 }, { window: 16 });
-      const items = (await streams.run('count', 20)) as AsyncIterable<number>;
-      await settle();
-      expect(probe.produced).toBe(16);
-      let total = 0;
-      for await (const item of items) {
-        total += item;
-      }
-      expect(total).toBe(190);
-    },
-  );
+  it('writes with the window the reader advertised, host window 2 and client window 16', async () => {
+    const { streams, probe } = setup({ window: 2 }, { window: 16 });
+    const items = (await streams.run('count', 20)) as AsyncIterable<number>;
+    await settle();
+    expect(probe.produced).toBe(16);
+    let total = 0;
+    for await (const item of items) {
+      total += item;
+    }
+    expect(total).toBe(190);
+  });
 
-  it(
-    'writes with the window the reader advertised, host window 16 and client window 2',
-    async () => {
-      const { streams, probe } = setup({ window: 16 }, { window: 2 });
-      const items = (await streams.run('count', 20)) as AsyncIterable<number>;
-      await settle();
-      expect(probe.produced).toBe(2);
-      let total = 0;
-      for await (const item of items) {
-        total += item;
-      }
-      expect(total).toBe(190);
-    },
-  );
+  it('writes with the window the reader advertised, host window 16 and client window 2', async () => {
+    const { streams, probe } = setup({ window: 16 }, { window: 2 });
+    const items = (await streams.run('count', 20)) as AsyncIterable<number>;
+    await settle();
+    expect(probe.produced).toBe(2);
+    let total = 0;
+    for await (const item of items) {
+      total += item;
+    }
+    expect(total).toBe(190);
+  });
 });
 
 describe('cancelling and closing with streams', () => {

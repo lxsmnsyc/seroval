@@ -13,6 +13,8 @@ export default defineConfig({
         test: {
           name: 'binary',
           include: ['test/**/*.test.ts'],
+          // The example makes its own JSON endpoints in a worker, so it does not
+          // read RPC_FORMAT and a second run would test nothing new.
           exclude: ['test/example/**'],
           env: { RPC_FORMAT: 'binary' },
         },
