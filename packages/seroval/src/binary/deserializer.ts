@@ -39,14 +39,13 @@ import {
 import { constructError } from '../core/utils/error';
 import type { Validator } from '../core/validator';
 import {
+  BIGINT_LENGTH_MASK,
   BIGINT_NEGATIVE_FLAG,
   STRING_LENGTH_MASK,
   decodeBigint,
   decodeString,
   decodeStringUTF16,
 } from './encoder';
-
-const BIGINT_LENGTH_MASK = STRING_LENGTH_MASK;
 import { SerovalBinaryType, SerovalEndianness } from './nodes';
 
 const MAX_REGEXP_SOURCE_LENGTH = 20_000;
@@ -1833,8 +1832,10 @@ function getNodeSize(ctx: DeserializerContext): number {
     let length = ctx.view.getUint32(ctx.offset + 5, ctx.littleEndian);
     // The top length bit of a String is its encoding flag, and of a BigInt
     // its sign.
-    if (type !== SerovalBinaryType.ArrayBuffer) {
+    if (type === SerovalBinaryType.String) {
       length &= STRING_LENGTH_MASK;
+    } else if (type === SerovalBinaryType.BigInt) {
+      length &= BIGINT_LENGTH_MASK;
     }
     // Checked before the bytes are read, so an oversized length is rejected
     // without waiting for or buffering its contents.

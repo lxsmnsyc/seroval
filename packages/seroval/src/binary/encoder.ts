@@ -196,6 +196,7 @@ export function decodeStringUTF16(
 // The top bit of a BigInt node's byte length says the value is negative. The
 // bytes hold the absolute value, most significant first.
 export const BIGINT_NEGATIVE_FLAG = 0x80000000;
+export const BIGINT_LENGTH_MASK = 0x7fffffff;
 
 const HEX_PAIRS: string[] = [];
 for (let i = 0; i < 256; i++) {
