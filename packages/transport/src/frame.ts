@@ -23,6 +23,9 @@ const LOWER_X = 0x78;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+// A consumed slot must not keep the chunk. One shared empty view fills those
+// slots; a later partial frame would otherwise retain every chunk's buffer.
+const SPENT_PIECE = new Uint8Array(0);
 
 function createFrameHeader(size: number): Uint8Array {
   const hex = size.toString(16).padStart(8, '0');
@@ -122,11 +125,20 @@ export function createFrameDecoder(options: FrameDecoderOptions): FrameDecoder {
   let size = -1;
 
   // Drops the first piece. Moving `head` instead of shifting the array keeps
-  // a frame sent in many small chunks linear in its chunks.
+  // a frame sent in many small chunks linear in its chunks. The old slot is
+  // cleared so its buffer can be collected while a later frame is still open.
   function dropPiece(): void {
+    pieces[head] = SPENT_PIECE;
     head++;
     if (head === pieces.length) {
       pieces = [];
+      head = 0;
+      return;
+    }
+    // Drop the spent prefix once it is half the list. Shifting every piece
+    // made a frame of single-byte chunks take tens of seconds.
+    if (head > 1024 && head * 2 > pieces.length) {
+      pieces.splice(0, head);
       head = 0;
     }
   }
