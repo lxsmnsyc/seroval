@@ -1226,16 +1226,21 @@ function serializeSequence(ctx: SerializerContext, node: SerovalSequenceNode): s
   if (size > 0) {
     ctx.base.stack.push(id);
     let result = serializeSequenceItem(ctx, id, 0, items[0]);
+    // A deferred item is an empty string. It still has an index: the
+    // assignment writes that slot, so a later value must not slide into it.
+    let lastDeferred = result === '';
     for (let i = 1, item: string; i < size; i++) {
       item = serializeSequenceItem(ctx, id, i, items[i]);
-      result += (item && result && ',') + item;
+      result += ',' + item;
+      lastDeferred = item === '';
     }
     ctx.base.stack.pop();
-    if (result) {
-      // A `Sequence` takes `throwAt` and `doneAt` unchecked from its caller.
-      // oxlint-disable-next-line no-unnecessary-type-conversion -- They may not be numbers.
-      return '{__SEROVAL_SEQUENCE__:!0,v:[' + result + '],t:' + +node.s + ',d:' + +node.l + '}';
+    if (lastDeferred) {
+      result += ',';
     }
+    // A `Sequence` takes `throwAt` and `doneAt` unchecked from its caller.
+    // oxlint-disable-next-line no-unnecessary-type-conversion -- They may not be numbers.
+    return '{__SEROVAL_SEQUENCE__:!0,v:[' + result + '],t:' + +node.s + ',d:' + +node.l + '}';
   }
   return '{__SEROVAL_SEQUENCE__:!0,v:[],t:-1,d:0}';
 }
