@@ -15,7 +15,7 @@ import {
   TYPED_ARRAY_CONSTRUCTOR,
 } from '../constants';
 import { PROMISE_CONSTRUCTOR, type PromiseConstructorResolver } from '../constructors';
-import { ERROR_CODES, getDevMessage, getProdMessage } from '../error-catalog';
+import { getDevMessage, getProdMessage } from '../error-catalog';
 import {
   SerovalBase64LimitError,
   SerovalConflictedNodeIdError,
@@ -134,10 +134,10 @@ export function createBaseDeserializerContext(
     // standard error that carries its catalog code.
     const error = new RangeError(
       import.meta.env.PROD
-        ? getProdMessage(ERROR_CODES.InvalidMaxBase64Length)
-        : getDevMessage(ERROR_CODES.InvalidMaxBase64Length, { value: maxBase64Length }),
+        ? getProdMessage('SRV019')
+        : getDevMessage('SRV019', { value: maxBase64Length }),
     );
-    throw Object.assign(error, { code: ERROR_CODES.InvalidMaxBase64Length });
+    throw Object.assign(error, { code: 'SRV019' });
   }
   const refs = options.refs ?? new Map<number, unknown>();
   if (!('types' in refs)) {

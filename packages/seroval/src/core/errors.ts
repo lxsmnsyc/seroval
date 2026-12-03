@@ -7,7 +7,7 @@ import type {
   SerovalErrorStep,
 } from './error-catalog';
 import { formatErrorPath } from './context/error-path';
-import { ERROR_CODES, getDevMessage, getProdMessage } from './error-catalog';
+import { getDevMessage, getProdMessage } from './error-catalog';
 import type { SerovalNode } from './types';
 
 export type { LiveStreamErrorReason } from './error-catalog';
@@ -36,9 +36,9 @@ const STEPS: Partial<Record<string, SerovalErrorStep>> = {
 };
 
 const STEP_CODES: Record<SerovalErrorStep, ErrorCode> = {
-  parse: ERROR_CODES.ParseFailure,
-  serialize: ERROR_CODES.SerializeFailure,
-  deserialize: ERROR_CODES.DeserializeFailure,
+  parse: 'SRV014',
+  serialize: 'SRV015',
+  deserialize: 'SRV016',
 };
 
 function getMessage(init: ErrorInit): string {
@@ -71,10 +71,13 @@ function resolveStepInit(type: string, cause: unknown): ErrorInit {
   const step = STEPS[type];
   if (!step) {
     // An unknown step type gets the generic parse code (SRV014) and no step.
+    // Production messages only name the code, so the text is left out there.
     return {
       code: STEP_CODES.parse,
       details: { cause },
-      message: 'Seroval caught an error during the ' + type + ' process.',
+      message: import.meta.env.PROD
+        ? undefined
+        : 'Seroval caught an error during the ' + type + ' process.',
     };
   }
   // oxlint-disable-next-line eslint/no-use-before-define -- the class and this function refer to each other.
@@ -85,7 +88,7 @@ function resolveStepInit(type: string, cause: unknown): ErrorInit {
       code: cause.code,
       step,
       details: { cause },
-      message: stripPathSuffix(cause),
+      message: import.meta.env.PROD ? undefined : stripPathSuffix(cause),
       // A path that is not an array is not ours to read; the wrapper owns its copy.
       path: Array.isArray(cause.path) ? cause.path.slice() : undefined,
       nodeType: cause.nodeType,
@@ -196,7 +199,7 @@ export class SerovalDeserializationError extends SerovalError {
 
 export class SerovalUnsupportedTypeError extends SerovalError {
   constructor(public value: unknown) {
-    super('', undefined, createInit(ERROR_CODES.UnsupportedType, { value }));
+    super('', undefined, createInit('SRV001', { value }));
     this.name = 'SerovalUnsupportedTypeError';
   }
 }
@@ -211,7 +214,7 @@ export class SerovalUnsupportedNodeError extends SerovalError {
       '',
       undefined,
       createInit(
-        ERROR_CODES.UnsupportedNode,
+        'SRV002',
         { nodeType: node.t, nodeId: fields.nodeId, detail },
         fields,
       ),
@@ -222,7 +225,7 @@ export class SerovalUnsupportedNodeError extends SerovalError {
 
 export class SerovalMissingPluginError extends SerovalError {
   constructor(tag: string) {
-    super('', undefined, createInit(ERROR_CODES.MissingPlugin, { tag }, { tag }));
+    super('', undefined, createInit('SRV003', { tag }, { tag }));
     this.name = 'SerovalMissingPluginError';
   }
 }
@@ -232,14 +235,14 @@ export class SerovalPluginValidationError extends SerovalError {
     tag: string,
     public field: string,
   ) {
-    super('', undefined, createInit(ERROR_CODES.PluginValidation, { tag, field }, { tag }));
+    super('', undefined, createInit('SRV013', { tag, field }, { tag }));
     this.name = 'SerovalPluginValidationError';
   }
 }
 
 export class SerovalMissingInstanceError extends SerovalError {
   constructor(tag: string) {
-    super('', undefined, createInit(ERROR_CODES.MissingInstance, { tag }, { tag }));
+    super('', undefined, createInit('SRV004', { tag }, { tag }));
     this.name = 'SerovalMissingInstanceError';
   }
 }
@@ -250,14 +253,14 @@ export class SerovalMissingInstanceError extends SerovalError {
  */
 export class SerovalMissingReferenceError extends SerovalError {
   constructor(public value: unknown) {
-    super('', undefined, createInit(ERROR_CODES.MissingReference, { value }));
+    super('', undefined, createInit('SRV005', { value }));
     this.name = 'SerovalMissingReferenceError';
   }
 }
 
 export class SerovalMissingReferenceForIdError extends SerovalError {
   constructor(id: string) {
-    super('', undefined, createInit(ERROR_CODES.MissingReferenceForId, { id }));
+    super('', undefined, createInit('SRV006', { id }));
     this.name = 'SerovalMissingReferenceForIdError';
   }
 }
@@ -268,7 +271,7 @@ export class SerovalUnknownTypedArrayError extends SerovalError {
    * read a name from the value, so they leave it out.
    */
   constructor(name?: string) {
-    super('', undefined, createInit(ERROR_CODES.UnknownTypedArray, { name }));
+    super('', undefined, createInit('SRV007', { name }));
     this.name = 'SerovalUnknownTypedArrayError';
   }
 }
@@ -290,7 +293,7 @@ export class SerovalMalformedNodeError extends SerovalError {
       '',
       undefined,
       createInit(
-        ERROR_CODES.MalformedNode,
+        'SRV008',
         { nodeType: fields.nodeType, nodeId: fields.nodeId, detail },
         fields,
       ),
@@ -303,70 +306,70 @@ export class SerovalConflictedNodeIdError extends SerovalError {
   constructor(node: SerovalNode) {
     // Only nodes with an id can conflict, so `i` is a number here.
     const nodeId = node.i!;
-    super('', undefined, createInit(ERROR_CODES.ConflictedNodeId, { nodeId }, { nodeId }));
+    super('', undefined, createInit('SRV009', { nodeId }, { nodeId }));
     this.name = 'SerovalConflictedNodeIdError';
   }
 }
 
 export class SerovalDepthLimitError extends SerovalError {
   constructor(limit: number) {
-    super('', undefined, createInit(ERROR_CODES.DepthLimit, { limit }, { limit }));
+    super('', undefined, createInit('SRV010', { limit }, { limit }));
     this.name = 'SerovalDepthLimitError';
   }
 }
 
 export class SerovalAbortedError extends SerovalError {
   constructor() {
-    super('', undefined, createInit(ERROR_CODES.Aborted, {}));
+    super('', undefined, createInit('SRV011', {}));
     this.name = 'SerovalAbortedError';
   }
 }
 
 export class SerovalLiveStreamError extends SerovalError {
   constructor(public reason: LiveStreamErrorReason) {
-    super('', undefined, createInit(ERROR_CODES.LiveStream, { reason }));
+    super('', undefined, createInit('SRV012', { reason }));
     this.name = 'SerovalLiveStreamError';
   }
 }
 
 export class SerovalStreamConsumedError extends SerovalError {
   constructor() {
-    super('', undefined, createInit(ERROR_CODES.StreamConsumed, {}));
+    super('', undefined, createInit('SRV017', {}));
     this.name = 'SerovalStreamConsumedError';
   }
 }
 
 export class SerovalStreamOutputError extends SerovalError {
   constructor() {
-    super('', undefined, createInit(ERROR_CODES.StreamOutputUnavailable, {}));
+    super('', undefined, createInit('SRV018', {}));
     this.name = 'SerovalStreamOutputError';
   }
 }
 
 export class SerovalBase64LimitError extends SerovalError {
   constructor(limit: number) {
-    super('', undefined, createInit(ERROR_CODES.Base64LengthLimit, { limit }, { limit }));
+    super('', undefined, createInit('SRV020', { limit }, { limit }));
     this.name = 'SerovalBase64LimitError';
   }
 }
 
 export class SerovalMalformedBinarySourceError extends SerovalError {
   constructor() {
-    super('', undefined, createInit(ERROR_CODES.MalformedBinarySource, {}));
+    super('', undefined, createInit('SRV021', {}));
     this.name = 'SerovalMalformedBinarySourceError';
   }
 }
 
 export class SerovalMalformedBinaryTypeError extends SerovalError {
   constructor(binaryType: number) {
-    super('', undefined, createInit(ERROR_CODES.MalformedBinaryType, { binaryType }));
+    super('', undefined, createInit('SRV022', { binaryType }));
     this.name = 'SerovalMalformedBinaryTypeError';
   }
 }
 
 export class SerovalUnknownBinaryTypeError extends SerovalError {
   constructor(binaryType: number) {
-    super('', undefined, createInit(ERROR_CODES.UnknownBinaryType, { binaryType }));
+    super('', undefined, createInit('SRV023', { binaryType }));
     this.name = 'SerovalUnknownBinaryTypeError';
   }
 }
@@ -376,7 +379,7 @@ export class SerovalUnexpectedBinaryTypeError extends SerovalError {
     super(
       '',
       undefined,
-      createInit(ERROR_CODES.UnexpectedBinaryType, { from, expected, received }),
+      createInit('SRV024', { from, expected, received }),
     );
     this.name = 'SerovalUnexpectedBinaryTypeError';
   }
@@ -384,21 +387,21 @@ export class SerovalUnexpectedBinaryTypeError extends SerovalError {
 
 export class SerovalMissingBinaryRefError extends SerovalError {
   constructor(ref: number) {
-    super('', undefined, createInit(ERROR_CODES.MissingBinaryRef, { ref }));
+    super('', undefined, createInit('SRV025', { ref }));
     this.name = 'SerovalMissingBinaryRefError';
   }
 }
 
 export class SerovalArrayBufferLimitError extends SerovalError {
   constructor(limit: number) {
-    super('', undefined, createInit(ERROR_CODES.ArrayBufferLengthLimit, { limit }, { limit }));
+    super('', undefined, createInit('SRV027', { limit }, { limit }));
     this.name = 'SerovalArrayBufferLimitError';
   }
 }
 
 export class SerovalArrayLengthLimitError extends SerovalError {
   constructor(limit: number) {
-    super('', undefined, createInit(ERROR_CODES.ArrayLengthLimit, { limit }, { limit }));
+    super('', undefined, createInit('SRV028', { limit }, { limit }));
     this.name = 'SerovalArrayLengthLimitError';
   }
 }

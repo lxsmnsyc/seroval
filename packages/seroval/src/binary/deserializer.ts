@@ -13,7 +13,7 @@ import {
   TYPED_ARRAY_CONSTRUCTOR,
   type TypedArrayTag,
 } from '../core/constants';
-import { ERROR_CODES, getDevMessage, getProdMessage } from '../core/error-catalog';
+import { getDevMessage, getProdMessage } from '../core/error-catalog';
 import { PROMISE_CONSTRUCTOR, type PromiseConstructorResolver } from '../core/constructors';
 import {
   SerovalArrayBufferLimitError,
@@ -216,10 +216,10 @@ function assertLimitOption(option: string, value: number): void {
   if (!Number.isSafeInteger(value) || value < 0) {
     const error = new RangeError(
       import.meta.env.PROD
-        ? getProdMessage(ERROR_CODES.InvalidBinaryLimit)
-        : getDevMessage(ERROR_CODES.InvalidBinaryLimit, { option, value }),
+        ? getProdMessage('SRV026')
+        : getDevMessage('SRV026', { option, value }),
     );
-    throw Object.assign(error, { code: ERROR_CODES.InvalidBinaryLimit });
+    throw Object.assign(error, { code: 'SRV026' });
   }
 }
 
