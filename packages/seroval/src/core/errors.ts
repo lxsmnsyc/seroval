@@ -213,11 +213,7 @@ export class SerovalUnsupportedNodeError extends SerovalError {
     super(
       '',
       undefined,
-      createInit(
-        'SRV002',
-        { nodeType: node.t, nodeId: fields.nodeId, detail },
-        fields,
-      ),
+      createInit('SRV002', { nodeType: node.t, nodeId: fields.nodeId, detail }, fields),
     );
     this.name = 'SerovalUnsupportedNodeError';
   }
@@ -292,11 +288,7 @@ export class SerovalMalformedNodeError extends SerovalError {
     super(
       '',
       undefined,
-      createInit(
-        'SRV008',
-        { nodeType: fields.nodeType, nodeId: fields.nodeId, detail },
-        fields,
-      ),
+      createInit('SRV008', { nodeType: fields.nodeType, nodeId: fields.nodeId, detail }, fields),
     );
     this.name = 'SerovalMalformedNodeError';
   }
@@ -376,11 +368,7 @@ export class SerovalUnknownBinaryTypeError extends SerovalError {
 
 export class SerovalUnexpectedBinaryTypeError extends SerovalError {
   constructor(from: number, expected: number, received: number) {
-    super(
-      '',
-      undefined,
-      createInit('SRV024', { from, expected, received }),
-    );
+    super('', undefined, createInit('SRV024', { from, expected, received }));
     this.name = 'SerovalUnexpectedBinaryTypeError';
   }
 }

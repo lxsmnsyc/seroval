@@ -215,9 +215,7 @@ const EMPTY_BYTES = new Uint8Array(0);
 function assertLimitOption(option: string, value: number): void {
   if (!Number.isSafeInteger(value) || value < 0) {
     const error = new RangeError(
-      import.meta.env.PROD
-        ? getProdMessage('SRV026')
-        : getDevMessage('SRV026', { option, value }),
+      import.meta.env.PROD ? getProdMessage('SRV026') : getDevMessage('SRV026', { option, value }),
     );
     throw Object.assign(error, { code: 'SRV026' });
   }

@@ -107,6 +107,17 @@ describe('catalog', () => {
     }
   });
 
+  it('throws with code literals, not ERROR_CODES', () => {
+    // One object literal cannot be tree-shaken, so a throw site that reads
+    // ERROR_CODES keeps every code in the bundle.
+    for (const file of listSources(SRC)) {
+      if (file.endsWith('error-catalog.ts')) {
+        continue;
+      }
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/ERROR_CODES\./);
+    }
+  });
+
   it('exports the catalog', () => {
     expect(api.ERROR_CODES).toBe(ERROR_CODES);
     expect(typeof api.getProdMessage).toBe('function');

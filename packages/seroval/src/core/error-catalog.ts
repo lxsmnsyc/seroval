@@ -16,7 +16,10 @@ export type LiveStreamErrorReason = 'consumed' | 'pending' | 'reading' | 'closed
 /** The docs page that explains a code is `<DOCS_ERRORS_URL>/<code>`. */
 export const DOCS_ERRORS_URL = 'https://seroval.vercel.app/docs/errors';
 
-/** Every code with the name of its class or throw site. */
+/**
+ * Every code with the name of its class or throw site. Throw sites use the
+ * code literal instead, so bundlers can drop the codes a bundle never throws.
+ */
 export const ERROR_CODES = {
   // Classes of `core/errors.ts`, in the order of the old `specific` numbers.
   UnsupportedType: 'SRV001',
