@@ -124,6 +124,11 @@ export interface BaseDeserializerContext extends PluginAccessOptions {
 // share of a millisecond to build, so one call builds only a few dozen.
 const MAX_REGEXP_PROPERTY_ESCAPES = 32;
 const REGEXP_PROPERTY_ESCAPE = /\\[pP]\{/g;
+// The emoji properties of strings (`\p{RGI_Emoji}` and its sequences, `v`
+// mode only) cost the engine many times more than other property escapes,
+// so each one takes this many units of the budget.
+const REGEXP_EMOJI_ESCAPE_COST = 16;
+const REGEXP_EMOJI_ESCAPE = /\\p\{RGI_Emoji/g;
 
 export function createBaseDeserializerContext(
   options: BaseDeserializerContextOptions,
@@ -419,7 +424,9 @@ function deserializeRegExp(ctx: DeserializerContext, node: SerovalRegExpNode): R
     if (/[uv]/.test(String(node.m))) {
       const escapes = source.match(REGEXP_PROPERTY_ESCAPE);
       if (escapes) {
-        ctx.base.regexpPropertyEscapes -= escapes.length;
+        const emoji = source.match(REGEXP_EMOJI_ESCAPE);
+        ctx.base.regexpPropertyEscapes -=
+          escapes.length + (emoji ? emoji.length * (REGEXP_EMOJI_ESCAPE_COST - 1) : 0);
         if (ctx.base.regexpPropertyEscapes < 0) {
           throw new SerovalMalformedNodeError(node, 'too many regexp property escapes');
         }

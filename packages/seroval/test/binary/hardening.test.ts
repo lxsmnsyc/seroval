@@ -555,6 +555,12 @@ describe('binary amplification limits', () => {
     const rejected = feed(await encode(create(33)));
     expect((await rejected.settled).status).toBe('rejected');
     expect(rejected.errors[0]).toBeInstanceOf(SerovalMalformedBinaryTypeError);
+
+    // Emoji properties of strings take 16 units each.
+    const emoji = (count: number): RegExp[] =>
+      Array.from({ length: count }, (_, i) => new RegExp('q' + i + '\\p{RGI_Emoji}', 'v'));
+    expect((await feed(await encode(emoji(2))).settled).status).toBe('resolved');
+    expect((await feed(await encode(emoji(3))).settled).status).toBe('rejected');
   });
 
   it('decodes a large BigInt node in time linear to its bytes', async () => {

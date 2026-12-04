@@ -34,6 +34,14 @@ describe('RegExp construction budget', () => {
     expect(() => fromCrossJSON(toCrossJSON(many), { refs: new Map() })).toThrow();
   });
 
+  it('charges more for emoji properties of strings', () => {
+    const three = Array.from({ length: 3 }, (_, i) => new RegExp('q' + i + '\\p{RGI_Emoji}', 'v'));
+    expect(() => fromJSON(toJSON(three))).toThrow();
+    expect(() => fromCrossJSON(toCrossJSON(three), { refs: new Map() })).toThrow();
+    const two = three.slice(0, 2);
+    expect(fromJSON<RegExp[]>(toJSON(two))).toHaveLength(2);
+  });
+
   it('starts a new budget for each record of a session', () => {
     const session = createCrossDeserializer({});
     // One sender-side refs map keeps ids unique across the records.
