@@ -13,6 +13,11 @@
   "trailingSlash": false,
   "redirects": [
     {
+      "source": "/",
+      "destination": "https://seroval.pages.dev/",
+      "permanent": true
+    },
+    {
       "source": "/:path*",
       "destination": "https://seroval.pages.dev/:path*",
       "permanent": true
