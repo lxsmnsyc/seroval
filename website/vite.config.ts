@@ -13,13 +13,9 @@ const DEV_BUILDS: Record<string, string> = {
   'seroval-plugins/web': path.join(ROOT, 'packages/plugins/dist/dev/web.js'),
 };
 
-// Link previews need absolute URLs. Vercel sets the production domain at
-// build time. `SITE_URL` overrides it, for a preview or another host.
-const SITE_URL =
-  process.env.SITE_URL ??
-  (process.env.VERCEL_PROJECT_PRODUCTION_URL
-    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : 'https://seroval.vercel.app');
+// Link previews need absolute URLs. `SITE_URL` overrides the production
+// domain, for a preview or another host.
+const SITE_URL = process.env.SITE_URL ?? 'https://seroval.pages.dev';
 
 function workspaceDevBuilds(): Plugin {
   const importers = [path.join(import.meta.dirname, 'src'), path.join(ROOT, 'packages')];

@@ -10,7 +10,7 @@ export const [menuOpen, setMenuOpen] = createSignal(false);
 /** Whether the search dialog is open. */
 export const [searchOpen, setSearchOpen] = createSignal(false);
 
-export const SITE_URL = 'https://seroval.vercel.app';
+export const SITE_URL = 'https://seroval.pages.dev';
 export const REPOSITORY_URL = 'https://github.com/lxsmnsyc/seroval';
 
 /** The version of seroval, like "1.7.9". */

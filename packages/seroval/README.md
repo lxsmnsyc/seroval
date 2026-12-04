@@ -23,7 +23,7 @@ and a large set of built-in types round-trips faithfully.
   and flush the output chunk-by-chunk as values settle.
 - **Multiple formats** — a JavaScript expression string (hydrated with `eval`),
   a plain JSON tree (rebuilt *without* `eval`, safe for untrusted transport), or
-  a compact [binary format](https://seroval.vercel.app/docs/binary-format).
+  a compact [binary format](https://seroval.pages.dev/docs/binary-format).
 - **Extensible** — map non-serializable values (functions, class instances) by
   reference, or teach `seroval` new types with [plugins](https://github.com/lxsmnsyc/seroval/tree/main/packages/plugins).
 
@@ -214,17 +214,17 @@ serialize(value, { disabledFeatures: Feature.Temporal });
 
 ## Docs
 
-The documentation lives at [seroval.vercel.app](https://seroval.vercel.app).
+The documentation lives at [seroval.pages.dev](https://seroval.pages.dev).
 
-- [Quick start](https://seroval.vercel.app/docs/quick-start)
-- [Choosing a mode](https://seroval.vercel.app/docs/choosing-a-mode)
-- [Streaming](https://seroval.vercel.app/docs/streaming)
-- [Binary mode](https://seroval.vercel.app/docs/binary-mode)
-- [Plugins](https://seroval.vercel.app/docs/using-plugins)
-- [Security](https://seroval.vercel.app/docs/security)
-- [Compatibility](https://seroval.vercel.app/docs/compatibility)
-- [API reference](https://seroval.vercel.app/docs/api)
-- [Playground](https://seroval.vercel.app/playground)
+- [Quick start](https://seroval.pages.dev/docs/quick-start)
+- [Choosing a mode](https://seroval.pages.dev/docs/choosing-a-mode)
+- [Streaming](https://seroval.pages.dev/docs/streaming)
+- [Binary mode](https://seroval.pages.dev/docs/binary-mode)
+- [Plugins](https://seroval.pages.dev/docs/using-plugins)
+- [Security](https://seroval.pages.dev/docs/security)
+- [Compatibility](https://seroval.pages.dev/docs/compatibility)
+- [API reference](https://seroval.pages.dev/docs/api)
+- [Playground](https://seroval.pages.dev/playground)
 
 ## Sponsors
 

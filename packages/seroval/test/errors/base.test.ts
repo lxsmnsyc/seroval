@@ -194,12 +194,12 @@ describe('production messages', () => {
     );
     expect(wrapped.step).toBe('deserialize');
     expect(wrapped.message).toBe(
-      'Seroval SRV008 (deserialize): https://seroval.vercel.app/docs/errors/SRV008',
+      'Seroval SRV008 (deserialize): https://seroval.pages.dev/docs/errors/SRV008',
     );
     const generic = new mod.SerovalParserError(new Error(secret));
     expect(generic.message).toBe(getProdMessage('SRV014', 'parse'));
     expect(new mod.SerovalAbortedError().message).toBe(
-      'Seroval SRV011: https://seroval.vercel.app/docs/errors/SRV011',
+      'Seroval SRV011: https://seroval.pages.dev/docs/errors/SRV011',
     );
   });
 });

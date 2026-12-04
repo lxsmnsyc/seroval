@@ -14,7 +14,7 @@ export type SerovalErrorStep = 'parse' | 'serialize' | 'deserialize';
 export type LiveStreamErrorReason = 'consumed' | 'pending' | 'reading' | 'closed';
 
 /** The docs page that explains a code is `<DOCS_ERRORS_URL>/<code>`. */
-export const DOCS_ERRORS_URL = 'https://seroval.vercel.app/docs/errors';
+export const DOCS_ERRORS_URL = 'https://seroval.pages.dev/docs/errors';
 
 /**
  * Every code with the name of its class or throw site. Throw sites use the

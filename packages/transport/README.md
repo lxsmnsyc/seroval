@@ -48,7 +48,7 @@ console.log(await reader.get('posts'));
 - `toFormRequest` and `fromFormRequest` send a value with files and blobs in a `Request` as form data.
 - `@seroval/transport/binary` sends each value in seroval's binary mode, with its bytes in the frames as they are. It needs seroval 1.9 or later, while the other entry points work with seroval 1.8.
 
-See the [guide](https://seroval.vercel.app/docs/transport), the [reference](https://seroval.vercel.app/docs/transport/reference) for the options, and the [message format](https://seroval.vercel.app/docs/transport/protocol).
+See the [guide](https://seroval.pages.dev/docs/transport), the [reference](https://seroval.pages.dev/docs/transport/reference) for the options, and the [message format](https://seroval.pages.dev/docs/transport/protocol).
 
 ## License
 
