@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Message } from '../src/frame';
+import type { FrameDecoder, Message } from '../src/frame';
 import { SerovalTransportError, createFrameDecoder, encodeFrame } from '../src/frame';
 
 function encode(messages: Message[]): Uint8Array {
@@ -90,5 +90,51 @@ describe('frames', () => {
     const data = new TextEncoder().encode('{bad');
     const header = new TextEncoder().encode(`;0x${data.length.toString(16).padStart(8, '0')};`);
     expect(() => decode([header, data])).toThrow(SerovalTransportError);
+  });
+
+  it('releases chunk buffers once they have been consumed', async () => {
+    const gc = (globalThis as { gc?: () => void }).gc;
+    expect(typeof gc, 'run node with --expose-gc').toBe('function');
+    const frame = encode([[0, 'k', 'x'.repeat(80)]]);
+
+    function push(
+      chunkSize: number,
+      frames: number,
+      holdBack: number,
+    ): {
+      decoder: FrameDecoder;
+      refs: WeakRef<ArrayBuffer>[];
+    } {
+      const all = new Uint8Array(frame.length * frames);
+      for (let i = 0; i < frames; i++) {
+        all.set(frame, i * frame.length);
+      }
+      const decoder = createFrameDecoder({
+        onMessage() {},
+      });
+      const refs: WeakRef<ArrayBuffer>[] = [];
+      const limit = all.length - holdBack;
+      for (let offset = 0; offset < limit; offset += chunkSize) {
+        const copy = all.slice(offset, Math.min(offset + chunkSize, limit));
+        refs.push(new WeakRef(copy.buffer));
+        decoder.push(copy);
+      }
+      return { decoder, refs };
+    }
+
+    const aligned = push(frame.length, 40, 0);
+    const misaligned = push(frame.length - 1, 40, 1);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    gc?.();
+    gc?.();
+    const alive = (refs: WeakRef<ArrayBuffer>[]): number =>
+      refs.filter((ref) => ref.deref()).length;
+    // A finished frame must not keep its chunks. The unread tail of the last
+    // frame is two pieces; every earlier chunk is collectable.
+    expect(alive(aligned.refs)).toBe(0);
+    expect(alive(misaligned.refs)).toBe(2);
+    expect(aligned.decoder).not.toBe(misaligned.decoder);
   });
 });

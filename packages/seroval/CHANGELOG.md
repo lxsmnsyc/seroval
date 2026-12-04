@@ -1,5 +1,11 @@
 # seroval
 
+## 1.8.5
+
+### Patch Changes
+
+- dda11d7: An iterable that yields itself, and then another value, keeps that later value when `serialize` or `crossSerialize` is evaluated. The later value used to be dropped.
+
 ## 1.8.4
 
 ### Patch Changes
