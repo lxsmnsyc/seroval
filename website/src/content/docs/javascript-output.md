@@ -1,6 +1,7 @@
 ---
 title: Serialize to JavaScript
 description: Turn a value into a JavaScript expression with serialize and serializeAsync, and read it back with deserialize.
+type: concept
 ---
 
 `serialize` and `serializeAsync` return a JavaScript expression. Running the expression rebuilds the value, with the same types, shared references and cycles.
@@ -99,7 +100,7 @@ Both functions take the same options:
 | --- | --- | --- |
 | `plugins` | none | [Plugins](./using-plugins.md) for types seroval does not support itself. |
 | `disabledFeatures` | `0` | [Features](./compatibility.md#feature-flags) to turn off, for older runtimes. |
-| `depthLimit` | `1000` | How deeply nested a value can be. Deeper values throw `SerovalDepthLimitError`. |
+| `depthLimit` | `64` | How deeply nested a value can be. Deeper values throw `SerovalDepthLimitError`. |
 | `compactArrayBufferViews` | `false` | Send only the visible bytes of typed arrays. See [Binary data](./binary-data.md). |
 
 ## When a value cannot be serialized
@@ -115,3 +116,10 @@ try {
 ```
 
 To send a function, register it on both sides with [`createReference`](./isomorphic-references.md).
+
+## Related
+
+- [Choosing a mode](./choosing-a-mode.md)
+- [JSON](./json.md)
+- [Cross-reference serialization](./cross-reference.md)
+- [API reference](./api.md#serialize-to-javascript)

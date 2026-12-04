@@ -1,6 +1,7 @@
 ---
 title: Binary data
 description: How ArrayBuffers and typed arrays are encoded, how to send only a view's bytes, and the JSON size limit.
+type: concept
 ---
 
 `ArrayBuffer`, `DataView` and every typed array are supported in all modes. A buffer's bytes are encoded as base64, using the fastest encoder the runtime offers.
@@ -61,6 +62,21 @@ Details:
 
 - The limit applies to each buffer, not to the whole payload.
 - It must be a non-negative safe integer. Zero allows only empty buffers.
-- An invalid limit throws a `RangeError` when decoding starts.
-- An oversized buffer is rejected before it is decoded. The error is a `SerovalDeserializationError` whose `cause` is a `RangeError`.
+- An invalid limit throws a `RangeError` ([SRV019](./errors/SRV019.md)) when decoding starts.
+- An oversized buffer is rejected before it is decoded. The error is a `SerovalDeserializationError` whose `cause` is a `SerovalBase64LimitError` ([SRV020](./errors/SRV020.md)). Both have the code `SRV020`.
 - `deserialize` does not use this limit, because it runs JavaScript instead of decoding JSON.
+
+## In binary mode
+
+[Binary mode](./binary-mode.md) sends a buffer's bytes as they are, without base64. Its rules differ:
+
+- `compactArrayBufferViews` works as in the other modes.
+- `maxBase64Length` does not apply. `maxArrayBufferLength` limits an `ArrayBuffer` instead ([SRV027](./errors/SRV027.md)).
+- Typed arrays longer than 1,000,000 elements, and `DataView`s longer than 1,000,000 bytes, are rejected on both sides.
+
+## Related
+
+- [JSON](./json.md#fromjson-options)
+- [Binary mode](./binary-mode.md)
+- [SRV020](./errors/SRV020.md)
+- [Security](./security.md)

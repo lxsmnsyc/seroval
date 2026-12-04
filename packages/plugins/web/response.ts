@@ -25,7 +25,7 @@ const isResponseOptions = /* @__PURE__ */ v.object({
 // validator skipped.
 function copyResponseOptions(options: ResponseInit): ResponseInit {
   return {
-    headers: claim(options.headers),
+    headers: claim(options.headers, 'seroval-plugins/web/Response', 'headers'),
     status: options.status,
     statusText: options.statusText,
   };
@@ -36,7 +36,12 @@ type ResponseNode = {
   options: SerovalNode;
 };
 
-const ResponsePlugin = /* @__PURE__ */ createPlugin<Response, ResponseNode>({
+type ResponseBinarydata = {
+  body: ReadableStream<Uint8Array> | null;
+  options: ResponseInit;
+};
+
+const ResponsePlugin = /* @__PURE__ */ createPlugin<Response, ResponseNode, ResponseBinarydata>({
   tag: 'seroval-plugins/web/Response',
   extends: [ReadableStreamPlugin, HeadersPlugin],
   skipPlainObjects: true,
@@ -68,9 +73,22 @@ const ResponsePlugin = /* @__PURE__ */ createPlugin<Response, ResponseNode>({
   validate: { body: isBody, options: isResponseOptions },
   deserialize(node, ctx) {
     return new Response(
-      claim(ctx.deserialize<BodyInit | null>(node.body)),
+      claim(ctx.deserialize<BodyInit | null>(node.body), 'seroval-plugins/web/Response', 'body'),
       copyResponseOptions(ctx.deserialize<ResponseInit>(node.options)),
     );
+  },
+  binary: {
+    serialize(value) {
+      return {
+        body: value.body && !value.bodyUsed ? value.clone().body : null,
+        options: createResponseOptions(value),
+      };
+    },
+    validate: { body: isBody, options: isResponseOptions },
+    deserialize(data) {
+      // A body shared between Response values would be read by each of them.
+      return new Response(claim(claim(data).body), copyResponseOptions(data.options));
+    },
   },
 });
 

@@ -1,5 +1,6 @@
 import { FeatureFlag } from '../compat';
 import {
+  BIG_INT_TYPED_ARRAY_CONSTRUCTOR_STRING,
   CONSTANT_STRING,
   ERROR_CONSTRUCTOR_STRING,
   NIL,
@@ -7,6 +8,7 @@ import {
   SerovalNodeType,
   SerovalObjectFlags,
   TEMPORAL_TYPE_NAME,
+  TYPED_ARRAY_CONSTRUCTOR_STRING,
 } from '../constants';
 import {
   SERIALIZED_ASYNC_ITERATOR_CONSTRUCTOR,
@@ -158,10 +160,7 @@ const MAX_ASSIGNMENT_CHAIN_LENGTH = 100;
 // `chainValues` joins index assignments with the same value text into
 // `a=b=value`. That is only right when the value is a reference: an
 // expression such as `new Set` would then build one object for both keys.
-function resolveAssignments(
-  assignments: Assignment[],
-  chainValues = true,
-): string | undefined {
+function resolveAssignments(assignments: Assignment[], chainValues = true): string | undefined {
   if (!assignments.length) {
     return NIL;
   }
@@ -820,7 +819,7 @@ function serializeTemporal(ctx: SerializerContext, node: SerovalTemporalNode): s
   if (ctx.base.features & FeatureFlag.Temporal) {
     return 'Temporal.' + TEMPORAL_TYPE_NAME[node.c] + '.from("' + serializeString(node.s) + '")';
   }
-  throw new SerovalUnsupportedNodeError(node);
+  throw new SerovalUnsupportedNodeError(node, 'Temporal is not enabled');
 }
 
 function serializeRegExp(ctx: SerializerContext, node: SerovalRegExpNode): string {
@@ -834,7 +833,7 @@ function serializeRegExp(ctx: SerializerContext, node: SerovalRegExpNode): strin
     }
     return '/' + deserializeString(node.c) + '/' + node.m;
   }
-  throw new SerovalUnsupportedNodeError(node);
+  throw new SerovalUnsupportedNodeError(node, 'RegExp is not enabled');
 }
 
 function serializeSetItem(ctx: SerializerContext, id: number, item: SerovalNode): string {
@@ -988,19 +987,21 @@ function serializeView(
   ctx: SerializerContext,
   node: SerovalTypedArrayNode | SerovalBigIntTypedArrayNode | SerovalDataViewNode,
 ): string {
-  return (
-    'new ' +
-    (node.t === SerovalNodeType.DataView ? 'DataView' : node.c) +
-    '(' +
-    serialize(ctx, node.f) +
-    ',' +
+  let construct: string;
+  if (node.t === SerovalNodeType.DataView) {
+    construct = 'DataView';
+  } else if (node.t === SerovalNodeType.BigIntTypedArray) {
+    construct = BIG_INT_TYPED_ARRAY_CONSTRUCTOR_STRING[node.s];
+  } else {
+    construct = TYPED_ARRAY_CONSTRUCTOR_STRING[node.s];
+  }
+  return 'new ' + construct + '(' + serialize(ctx, node.f) + ',' +
     // oxlint-disable-next-line no-unnecessary-type-conversion -- `compileJSON` nodes can hold any value here.
     +node.b +
     ',' +
     // oxlint-disable-next-line no-unnecessary-type-conversion -- Same as above.
     +node.l +
-    ')'
-  );
+    ')';
 }
 
 function serializeAggregateError(ctx: SerializerContext, node: SerovalAggregateErrorNode): string {
@@ -1064,7 +1065,7 @@ function serializePromiseConstructor(
   node: SerovalPromiseConstructorNode,
 ): string {
   if (ctx.mode === SerovalMode.Vanilla) {
-    throw new SerovalUnsupportedNodeError(node);
+    throw new SerovalUnsupportedNodeError(node, 'promise constructors need a cross mode');
   }
   const resolver = assignIndexedValue(ctx, node.s, getConstructor(ctx, node.f) + '()');
   return '(' + resolver + ').p';
@@ -1075,7 +1076,7 @@ function serializePromiseResult(
   node: SerovalPromiseResolveNode | SerovalPromiseRejectNode,
 ): string {
   if (ctx.mode === SerovalMode.Vanilla) {
-    throw new SerovalUnsupportedNodeError(node);
+    throw new SerovalUnsupportedNodeError(node, 'promise results need a cross mode');
   }
   return (
     getConstructor(ctx, node.a[0]) +
@@ -1290,7 +1291,7 @@ function serializeAssignable(ctx: SerializerContext, node: SerovalNode): string 
     case SerovalNodeType.Temporal:
       return serializeTemporal(ctx, node);
     default:
-      throw new SerovalUnsupportedNodeError(node);
+      throw new SerovalUnsupportedNodeError(node, 'unknown node type');
   }
 }
 

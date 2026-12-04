@@ -9,21 +9,8 @@ const entry = {
   read: 'src/read.ts',
   write: 'src/write.ts',
   shared: 'src/shared.ts',
+  binary: 'src/binary/index.ts',
   validator: 'src/core/validator.ts',
-};
-
-// Both builds keep the validators in their own module. `shared` imports them
-// from `./validator`, and `seroval/validator` points at that file. A plugin
-// that uses `import * as v from 'seroval/validator'` then gets plain
-// functions, so bundlers can still remove the plugin when it is unused.
-const validatorOptions = {
-  inputOptions(options: { external?: unknown }): void {
-    options.external = ['./core/validator'];
-  },
-  outputOptions(options: { paths?: (id: string) => string }, format: string): void {
-    const file = format === 'es' ? './validator.js' : './validator.cjs';
-    options.paths = (id) => (/[/\\]core[/\\]validator$/.test(id) ? file : id);
-  },
 };
 
 export default defineConfig([
@@ -34,7 +21,6 @@ export default defineConfig([
     dts: true,
     outDir: './dist/dev',
     format: ['esm', 'cjs'],
-    ...validatorOptions,
     env: {
       PROD: false,
     },
@@ -46,7 +32,6 @@ export default defineConfig([
     dts: true,
 
     format: ['esm', 'cjs'],
-    ...validatorOptions,
     env: {
       PROD: true,
     },

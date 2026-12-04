@@ -5,9 +5,14 @@ import {
   createWKSymbolNode,
 } from '../base-primitives';
 import { ALL_ENABLED, FeatureFlag } from '../compat';
-import type { WellKnownSymbols } from '../constants';
-import { INV_SYMBOL_REF, NIL, SerovalNodeType, SerovalTemporalType } from '../constants';
-import { SerovalUnsupportedTypeError } from '../errors';
+import {
+  DEFAULT_DEPTH_LIMIT,
+  NIL,
+  SerovalNodeType,
+  SerovalTemporalType,
+  isWellKnownSymbol,
+} from '../constants';
+import { SerovalError, SerovalParserError, SerovalUnsupportedTypeError } from '../errors';
 import { createSerovalNode } from '../node';
 import { type PluginAccessOptions, getPlainObjectPlugins } from '../plugin';
 import { getReferenceID } from '../reference';
@@ -29,11 +34,8 @@ import type {
   SerovalWKSymbolNode,
 } from '../types';
 import { getObjectFlag } from '../utils/get-object-flag';
-import {
-  type ArrayBufferViewState,
-  type TypedArrayValue,
-  getTypedArrayName,
-} from '../utils/typed-array';
+import type { ArrayBufferViewState } from '../utils/typed-array';
+import { formatErrorPath } from './error-path';
 
 export interface BaseParserContextOptions extends PluginAccessOptions {
   disabledFeatures?: number;
@@ -65,7 +67,7 @@ export function createBaseParserContext(options: BaseParserContextOptions): Base
     features: ALL_ENABLED ^ (options.disabledFeatures ?? 0),
     refs: options.refs ?? new Map<unknown, number>(),
     // oxlint-disable-next-line prefer-nullish-coalescing -- A zero limit falls back to the default.
-    depthLimit: options.depthLimit || 1000,
+    depthLimit: options.depthLimit || DEFAULT_DEPTH_LIMIT,
     compactArrayBufferViews: options.compactArrayBufferViews ?? false,
   };
 }
@@ -120,6 +122,67 @@ export function rollbackRefs(refs: Map<unknown, number>, size: number): void {
   }
 }
 
+// Development messages without the path suffix, so each level can rewrite it.
+const BASE_MESSAGES = new WeakMap<Error, string>();
+
+// Wrappers made only to carry a path around an error
+// that is not from seroval. The stream mode hands that error to `onError`.
+const PATH_WRAPPERS = new WeakSet<Error>();
+
+/** The error a wrapper made by `addErrorPath` was made around, else the error. */
+export function unwrapPathError(error: unknown): unknown {
+  return error instanceof SerovalError && PATH_WRAPPERS.has(error) ? error.cause : error;
+}
+
+function canAddPath(error: SerovalError): boolean {
+  if (!Object.isExtensible(error)) {
+    return false;
+  }
+  const path: unknown = error.path;
+  return path === undefined || (Array.isArray(path) && Object.isExtensible(path));
+}
+
+/**
+ * Prepends the segments of one container to the path of an error that passes
+ * up through a parser, and returns the error to throw. It runs only on throw.
+ * Only a `SerovalError` gets a path. Any other value, and a seroval error that
+ * cannot take one, is wrapped in a `SerovalParserError` first and stays
+ * reachable as its `cause`, so nothing the user threw is written to.
+ */
+export function addErrorPath(error: unknown, first: string | number, second?: string): unknown {
+  let target: SerovalError;
+  if (error instanceof SerovalError && canAddPath(error)) {
+    target = error;
+  } else {
+    target = new SerovalParserError(error);
+    if (!(error instanceof SerovalError)) {
+      PATH_WRAPPERS.add(target);
+    }
+    if (!import.meta.env.PROD && target.path) {
+      // The constructor added the suffix of the path it copied; start over.
+      const suffix = '\n\nAt ' + formatErrorPath(target.path);
+      BASE_MESSAGES.set(target, target.message.slice(0, target.message.length - suffix.length));
+    }
+  }
+  if (second === undefined) {
+    if (target.path) {
+      target.path.unshift(first);
+    } else {
+      target.path = [first];
+    }
+  } else if (target.path) {
+    target.path.unshift(first, second);
+  } else {
+    target.path = [first, second];
+  }
+  if (!import.meta.env.PROD) {
+    const base = BASE_MESSAGES.get(target) ?? target.message;
+    BASE_MESSAGES.set(target, base);
+    target.message = base + '\n\nAt ' + formatErrorPath(target.path);
+  }
+  return target;
+}
+
 export function getNodeForIndexedValue(
   ctx: BaseParserContext,
   current: unknown,
@@ -155,8 +218,8 @@ export function parseWellKnownSymbol(
   if (typeof ref !== 'number') {
     return ref;
   }
-  if (current in INV_SYMBOL_REF) {
-    return createWKSymbolNode(ref, current as WellKnownSymbols);
+  if (isWellKnownSymbol(current)) {
+    return createWKSymbolNode(ref, current);
   }
   throw new SerovalUnsupportedTypeError(current);
 }
@@ -355,12 +418,12 @@ export function getObjectKind(
   // Subclasses of typed arrays and DataView, such as Node's Buffer, are parsed
   // as their base type, so the typed array size limit applies to them too.
   if (ArrayBuffer.isView(current)) {
-    // DataView has no typed array name.
-    const name: string | undefined = getTypedArrayName(current as TypedArrayValue);
-    if (name === NIL) {
+    if (current instanceof DataView) {
       return ObjectKind.DataView;
     }
-    if (name !== 'BigInt64Array' && name !== 'BigUint64Array') {
+    // The serializers name the type by tag, so the output never carries a name
+    // taken from the value.
+    if (!(current instanceof BigInt64Array || current instanceof BigUint64Array)) {
       return ObjectKind.TypedArray;
     }
     if (features & FeatureFlag.BigIntTypedArray) {
@@ -414,17 +477,7 @@ export function createMapNode(
   k: SerovalNode[],
   v: SerovalNode[],
 ): SerovalMapNode {
-  return createSerovalNode(
-    SerovalNodeType.Map,
-    id,
-    NIL,
-    NIL,
-    NIL,
-    NIL,
-    { k, v },
-    NIL,
-    sentinel,
-  );
+  return createSerovalNode(SerovalNodeType.Map, id, NIL, NIL, NIL, NIL, { k, v }, NIL, sentinel);
 }
 
 export function createPromiseConstructorNode(

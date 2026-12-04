@@ -431,7 +431,17 @@ describe('AbortSignal', () => {
         f: 0x7f,
         m: [] as number[],
       } as unknown as Parameters<typeof fromJSON>[0];
-      expect(() => fromJSON(json, { plugins: [AbortSignalPlugin] })).toThrow();
+      let error: unknown;
+      try {
+        fromJSON(json, { plugins: [AbortSignalPlugin] });
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(SerovalDeserializationError);
+      expect((error as SerovalDeserializationError).code).toBe('SRV008');
+      expect(((error as SerovalDeserializationError).cause as SerovalMalformedNodeError).name).toBe(
+        'SerovalMalformedNodeError',
+      );
     });
   });
 });

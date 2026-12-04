@@ -1,6 +1,7 @@
 ---
 title: JSON
 description: Send values as a JSON tree that can be decoded without running any code.
+type: concept
 ---
 
 The JSON functions produce a tree of plain objects instead of JavaScript. `fromJSON` rebuilds the value from the tree without running any code from the sender. This makes the JSON form the right choice whenever the receiver does not trust the sender, such as a server that reads a request body.
@@ -34,7 +35,7 @@ The tree has three fields: `t` holds the value, `f` holds the features the sende
 | --- | --- | --- |
 | `plugins` | none | Plugins for the types the sender used. Each one is matched by its tag. |
 | `disabledFeatures` | `0` | Features to reject. A tree that uses one is rejected. |
-| `depthLimit` | `1000` | How deeply nested the tree can be. |
+| `depthLimit` | `64` | How deeply nested the tree can be. |
 | `maxBase64Length` | `1000000` | The largest encoded `ArrayBuffer`, in base64 characters. See [Binary data](./binary-data.md#json-decoding-limits). |
 
 The sender's `f` field decides which features the tree may use. `disabledFeatures` is how the receiver turns features off, whatever the sender says. If you do not need `RegExp`, disable it:
@@ -55,3 +56,10 @@ fromJSON(tree, { disabledFeatures: Feature.RegExp });
 ## Cross-reference JSON
 
 `toCrossJSON`, `toCrossJSONAsync` and `toCrossJSONStream` produce the JSON form of the [cross-reference functions](./cross-reference.md). Decode their output with `fromCrossJSON`, or with `createCrossDeserializer` for a stream. See [Streaming](./streaming.md#streaming-json).
+
+## Related
+
+- [Security](./security.md)
+- [Binary data](./binary-data.md#json-decoding-limits)
+- [Streaming](./streaming.md#streaming-json)
+- [API reference](./api.md#json)
