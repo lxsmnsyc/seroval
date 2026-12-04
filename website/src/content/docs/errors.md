@@ -102,13 +102,13 @@ Binary mode also uses errors from the [codes](#codes) below:
 In the production build, each message is one line with the code, the step and the link to the page of the code:
 
 ```text
-Seroval SRV008 (deserialize): https://seroval.vercel.app/docs/errors/SRV008
+Seroval SRV008 (deserialize): https://seroval.pages.dev/docs/errors/SRV008
 ```
 
 An error with no step leaves out the parenthesis:
 
 ```text
-Seroval SRV011: https://seroval.vercel.app/docs/errors/SRV011
+Seroval SRV011: https://seroval.pages.dev/docs/errors/SRV011
 ```
 
 Production messages never contain values or keys from the data. The development build has full messages that say what was wrong. Bundlers select it through the `development` export condition, which most of them set in development mode. The error classes and fields are the same in both builds, so `instanceof` and `code` checks work everywhere.

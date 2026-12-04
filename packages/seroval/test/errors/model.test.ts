@@ -118,7 +118,7 @@ describe('production build', () => {
 describe('production message', () => {
   it('has the code, the step and the link', () => {
     expect(getProdMessage('SRV008', 'deserialize')).toBe(
-      'Seroval SRV008 (deserialize): https://seroval.vercel.app/docs/errors/SRV008',
+      'Seroval SRV008 (deserialize): https://seroval.pages.dev/docs/errors/SRV008',
     );
   });
 

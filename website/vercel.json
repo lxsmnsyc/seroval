@@ -10,5 +10,12 @@
   "buildCommand": "pnpm --filter seroval build && pnpm --filter seroval-plugins build && pnpm build",
   "outputDirectory": "dist/client",
   "cleanUrls": true,
-  "trailingSlash": false
+  "trailingSlash": false,
+  "redirects": [
+    {
+      "source": "/:path*",
+      "destination": "https://seroval.pages.dev/:path*",
+      "permanent": true
+    }
+  ]
 }

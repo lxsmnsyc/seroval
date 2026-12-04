@@ -65,7 +65,7 @@ top-level type you are serializing.
 
 ## Docs
 
-See [Using plugins](https://seroval.vercel.app/docs/using-plugins) for which modes each plugin supports, and [Writing plugins](https://seroval.vercel.app/docs/writing-plugins) to build your own.
+See [Using plugins](https://seroval.pages.dev/docs/using-plugins) for which modes each plugin supports, and [Writing plugins](https://seroval.pages.dev/docs/writing-plugins) to build your own.
 
 ## Sponsors
 
