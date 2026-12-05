@@ -1,5 +1,33 @@
 # seroval
 
+## 1.9.0
+
+### Minor Changes
+
+- a61f67e: Add binary mode, exported from `seroval/binary`. `binary.serialize` streams a value as `Uint8Array` chunks, and `binary.deserialize` rebuilds it from those chunks without evaluating code. It supports the same types as the other modes, references shared between payloads through `binary.createReferenceMap()` or a `binary.createDeserializer()` session, live streams and isomorphic references. Plugins support it through a `binary` section, and every plugin in `seroval-plugins/web` has one.
+
+  The `maxArrayBufferLength` and `maxArrayLength` options of `binary.deserialize` limit the size of the input, 1,000,000 each by default. Typed arrays and `DataView` hold at most 1,000,000 elements in both directions.
+
+  Binary mode errors have the codes `SRV021` to `SRV028`. Its size limits throw `SerovalArrayBufferLimitError` (`SRV027`) and `SerovalArrayLengthLimitError` (`SRV028`), and an invalid limit option throws a `RangeError` with the code `SRV026`.
+
+- 53aa084: - Every error that seroval throws because of the data extends `SerovalError` and has a `code` from `SRV001` to `SRV028`. Each code has a page at `https://seroval.pages.dev/docs/errors/<code>`.
+  - `name` is the class name, such as `'SerovalMalformedNodeError'`, instead of `'Error'`.
+  - `step` is `'parse'`, `'serialize'` or `'deserialize'`. The three step wrappers take the code of the error they wrap.
+  - Errors carry the fields their code needs, such as `path`, `nodeType`, `nodeId`, `tag` and `limit`.
+  - Production messages hold the code, the step and the link, such as `Seroval SRV008 (deserialize): https://seroval.pages.dev/docs/errors/SRV008`.
+  - Development messages are rewritten, and parse errors end with the path to the failing value. Code that matches message text must check `code` instead.
+  - A buffer larger than `maxBase64Length` has a `SerovalBase64LimitError` (`SRV020`) as its `cause` instead of a `RangeError`.
+  - An invalid `maxBase64Length` option is still a `RangeError`, now with the code `SRV019`.
+  - Add `SerovalStreamConsumedError` and `SerovalStreamOutputError`.
+  - Add `ERROR_CODES`, `getCatalogEntry`, `getDevMessage`, `getProdMessage` and `DOCS_ERRORS_URL` to read the catalog.
+- 1f8d94e: `seroval`, `seroval/read`, `seroval/write` and `seroval/shared` no longer export `v`. Import the validators from `seroval/validator`.
+- 03243ef: Typed array nodes in JSON and JavaScript output name their constructor with a numeric tag in `s` instead of a name in `c`. JSON written by an earlier version that contains a typed array cannot be decoded by this version, and the reverse.
+
+### Patch Changes
+
+- bca1302: A deserialized async iterable now rejects the promise returned by `next()` when its stream has already ended with an error. It used to throw synchronously instead.
+- d0addc1: The documentation moved to https://seroval.pages.dev. The READMEs and the package homepages now link to it. Links to https://seroval.vercel.app redirect there.
+
 ## 1.8.5
 
 ### Patch Changes
