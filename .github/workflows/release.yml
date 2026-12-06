@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/1.8.x]
     # Roadmaps, debates, proposals and decisions carry no changesets.
     paths-ignore:
       - 'docs/**'
