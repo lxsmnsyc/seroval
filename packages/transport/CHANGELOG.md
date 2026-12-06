@@ -1,5 +1,15 @@
 # @seroval/transport
 
+## 0.2.0
+
+### Minor Changes
+
+- f924660: Add `@seroval/transport/binary`, which sends values in seroval's binary mode. `createBinaryWriter` and `createBinaryReader` send the bytes of each value as the data of a message, and support `sharedRefs`. `encodeFrame`, `toWebStream` and `toNodeStream` put those bytes in a frame without JSON. The frame decoder reads both kinds of frames. It needs seroval 1.9 or later.
+
+### Patch Changes
+
+- d0addc1: The documentation moved to https://seroval.pages.dev. The READMEs and the package homepages now link to it. Links to https://seroval.vercel.app redirect there.
+
 ## 0.1.5
 
 ### Patch Changes
