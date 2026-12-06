@@ -573,7 +573,21 @@ function deserializeBoxed(
   depth: number,
   node: SerovalBoxedNode,
 ): unknown {
-  return assignIndexedValue(ctx, node.i, Object(deserialize(ctx, depth, node.f)));
+  const value = deserialize(ctx, depth, node.f);
+  // The parser boxes only these primitives. Object() returns any other
+  // object or function unchanged, which would skip the property checks.
+  switch (typeof value) {
+    case 'boolean':
+    case 'number':
+    case 'string':
+    case 'bigint':
+      return assignIndexedValue(ctx, node.i, Object(value));
+    default:
+      throw new SerovalMalformedNodeError(
+        node.f,
+        'a boxed value must wrap a boolean, number, string or bigint',
+      );
+  }
 }
 
 type PluginFieldCheck = [fieldNode: unknown, field: string, check: Validator<unknown>];

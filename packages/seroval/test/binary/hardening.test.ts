@@ -76,6 +76,7 @@ const typedArrayNode = (id: number, buffer: number, offset: number, length: numb
   node(24, u32(id), 4, u32(buffer), u32(offset), u32(length));
 const promiseNode = (id: number) => node(31, u32(id));
 const promiseSuccess = (id: number, value: number) => node(32, u32(id), u32(value));
+const boxedNode = (id: number, value: number): Uint8Array => node(22, u32(id), u32(value));
 const iteratorNode = (id: number, sequence: number) => node(36, u32(id), u32(sequence));
 const pending = (id: number, amount: number) => node(38, u32(id), u32(amount));
 
@@ -696,6 +697,37 @@ describe('binary decoder integrity', () => {
       objectAssign(2, 3, 1),
       pending(2, 1),
       root(2),
+    ]);
+    expect((await settled).status).toBe('rejected');
+    expect(errors[0]).toBeInstanceOf(SerovalMalformedBinaryTypeError);
+  });
+
+  it('rejects a boxed Iterator under a key other than Symbol.iterator', async () => {
+    // Object() returns a function as is, so a Boxed node around an Iterator
+    // would carry the function past the key check above.
+    const { settled, errors } = feed([
+      preamble(),
+      sequenceNode(0, -1, -1),
+      pending(0, 0),
+      iteratorNode(1, 0),
+      boxedNode(4, 1),
+      objectNode(2),
+      stringNode(3, 'then'),
+      objectAssign(2, 3, 4),
+      pending(2, 1),
+      root(2),
+    ]);
+    expect((await settled).status).toBe('rejected');
+    expect(errors[0]).toBeInstanceOf(SerovalMalformedBinaryTypeError);
+  });
+
+  it('rejects a Boxed node around an object', async () => {
+    const { settled, errors } = feed([
+      preamble(),
+      objectNode(0),
+      pending(0, 0),
+      boxedNode(1, 0),
+      root(1),
     ]);
     expect((await settled).status).toBe('rejected');
     expect(errors[0]).toBeInstanceOf(SerovalMalformedBinaryTypeError);
