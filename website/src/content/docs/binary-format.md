@@ -451,6 +451,8 @@ Type `22` (`16`). 9 bytes.
 
 A boxed primitive, such as `Object(1)` or `Object('text')`, built with `Object(value)`.
 
+**Rules:** `value` refers to a boolean, number, string or bigint. The decoder rejects any other value, because `Object()` returns an object or function unchanged.
+
 ## Collections
 
 Arrays, maps and sets. Each is declared empty, filled by its own assignment node, then closed by a `Pending` node.

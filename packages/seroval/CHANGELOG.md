@@ -1,5 +1,11 @@
 # seroval
 
+## 1.8.6
+
+### Patch Changes
+
+- Reject boxed values in `fromJSON` and `fromCrossJSON` unless they wrap a boolean, number, string or bigint.
+
 ## 1.8.5
 
 ### Patch Changes

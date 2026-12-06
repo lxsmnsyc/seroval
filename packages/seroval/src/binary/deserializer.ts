@@ -1139,7 +1139,19 @@ function deserializeBoxed(ctx: DeserializerContext) {
   const id = deserializeId(ctx, SerovalBinaryType.Boxed);
   const value = deserializeUint(ctx);
   trackChild(ctx, id, value);
-  upsert(ctx, id, Object(getRefSync(ctx, value)));
+  const resolved = getRefSync(ctx, value);
+  // The serializer boxes only these primitives. Object() returns any other
+  // object or function unchanged, which would skip the ObjectAssign checks.
+  switch (typeof resolved) {
+    case 'boolean':
+    case 'number':
+    case 'string':
+    case 'bigint':
+      upsert(ctx, id, Object(resolved));
+      break;
+    default:
+      throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.Boxed);
+  }
 }
 
 function deserializeArrayBuffer(ctx: DeserializerContext) {
