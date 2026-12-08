@@ -115,8 +115,13 @@
         padding: 12px;
         border-radius: var(--radius-lg);
         background: var(--bg-elevated);
-        font: 400 16px/1.55 var(--font-mono);
-        white-space: pre;
+        font: 400 14px/1.55 var(--font-mono);
+      }
+
+      /* One element per code line, so a formatter that rewraps the markup
+         cannot change where the lines break. */
+      .line {
+        white-space: nowrap;
       }
 
       .panel {
@@ -129,7 +134,6 @@
         margin-bottom: 6px;
         color: var(--muted);
         font-size: 15px;
-        white-space: normal;
       }
 
       .date {
@@ -146,6 +150,10 @@
 
       .big {
         color: var(--syn-string);
+      }
+
+      .re {
+        color: var(--syn-function);
       }
 
       .kw {
@@ -186,13 +194,31 @@
       <div class="code">
         <div class="panel">
           <div class="label">value</div>
-          <span class="kw">const</span> a = { tags: <span class="set">new Set(['x'])</span>, id:
-          <span class="big">2n</span>, }; a.self = a;
+          <div class="line"><span class="kw">const</span> user = {</div>
+          <div class="line">&nbsp;&nbsp;id: <span class="big">2n</span>,</div>
+          <div class="line">
+            &nbsp;&nbsp;joined: <span class="date">new Date('2026-12-08')</span>,
+          </div>
+          <div class="line">&nbsp;&nbsp;tags: <span class="set">new Set(['admin'])</span>,</div>
+          <div class="line">
+            &nbsp;&nbsp;posts:
+            <span class="map">new Map([['hi', <span class="re">/seroval/gi</span>]])</span>,
+          </div>
+          <div class="line">&nbsp;&nbsp;score: <span class="big">-0</span>,</div>
+          <div class="line">};</div>
+          <div class="line">user.self = user;</div>
         </div>
         <div class="panel">
-          <div class="label">serialize(a)</div>
-          (h=&gt;(h={ tags:<span class="set">new Set(["x"])</span>, id:<span class="big">2n</span>},
-          h.self=h,h))()
+          <div class="label">serialize(user)</div>
+          <div class="line">(h=&gt;(h={id:<span class="big">2n</span>,</div>
+          <div class="line">
+            joined:<span class="date">new Date("2026-12-08T00:00:00.000Z")</span>,
+          </div>
+          <div class="line">tags:<span class="set">new Set(["admin"])</span>,</div>
+          <div class="line">
+            posts:<span class="map">new Map([["hi",<span class="re">/seroval/gi</span>]])</span>,
+          </div>
+          <div class="line">score:<span class="big">-0</span>},h.self=h,h))()</div>
         </div>
       </div>
       <div class="stat"><b>0</b><span>dependencies</span></div>
