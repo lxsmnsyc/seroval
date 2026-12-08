@@ -116,7 +116,12 @@
         border-radius: var(--radius-lg);
         background: var(--bg-elevated);
         font: 400 16px/1.55 var(--font-mono);
-        white-space: pre;
+      }
+
+      /* One element per code line, so a formatter that rewraps the markup
+         cannot change where the lines break. */
+      .line {
+        white-space: nowrap;
       }
 
       .panel {
@@ -129,7 +134,6 @@
         margin-bottom: 6px;
         color: var(--muted);
         font-size: 15px;
-        white-space: normal;
       }
 
       .date {
@@ -186,13 +190,16 @@
       <div class="code">
         <div class="panel">
           <div class="label">value</div>
-          <span class="kw">const</span> a = { tags: <span class="set">new Set(['x'])</span>, id:
-          <span class="big">2n</span>, }; a.self = a;
+          <div class="line"><span class="kw">const</span> a = {</div>
+          <div class="line">&nbsp;&nbsp;tags: <span class="set">new Set(['x'])</span>,</div>
+          <div class="line">&nbsp;&nbsp;id: <span class="big">2n</span>,</div>
+          <div class="line">};</div>
+          <div class="line">a.self = a;</div>
         </div>
         <div class="panel">
           <div class="label">serialize(a)</div>
-          (h=&gt;(h={ tags:<span class="set">new Set(["x"])</span>, id:<span class="big">2n</span>},
-          h.self=h,h))()
+          <div class="line">(h=&gt;(h={tags:<span class="set">new Set(["x"])</span>,</div>
+          <div class="line">id:<span class="big">2n</span>},h.self=h,h))()</div>
         </div>
       </div>
       <div class="stat"><b>0</b><span>dependencies</span></div>
