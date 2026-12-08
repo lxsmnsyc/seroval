@@ -1,5 +1,20 @@
 # seroval-plugins
 
+## 1.9.0
+
+### Minor Changes
+
+- a61f67e: Add binary mode, exported from `seroval/binary`. `binary.serialize` streams a value as `Uint8Array` chunks, and `binary.deserialize` rebuilds it from those chunks without evaluating code. It supports the same types as the other modes, references shared between payloads through `binary.createReferenceMap()` or a `binary.createDeserializer()` session, live streams and isomorphic references. Plugins support it through a `binary` section, and every plugin in `seroval-plugins/web` has one.
+
+  The `maxArrayBufferLength` and `maxArrayLength` options of `binary.deserialize` limit the size of the input, 1,000,000 each by default. Typed arrays and `DataView` hold at most 1,000,000 elements in both directions.
+
+  Binary mode errors have the codes `SRV021` to `SRV028`. Its size limits throw `SerovalArrayBufferLimitError` (`SRV027`) and `SerovalArrayLengthLimitError` (`SRV028`), and an invalid limit option throws a `RangeError` with the code `SRV026`.
+
+### Patch Changes
+
+- 113af95: Throw coded seroval errors for the two remaining plain throws in the web plugins. A value shared between plugin values now throws `SerovalPluginValidationError` (`SRV013`) with the plugin tag and field, and deserializing `AbortControllerFactoryPlugin` directly throws `SerovalMalformedNodeError` (`SRV008`). The `code` field needs seroval 1.9.0; the peer range stays `^1.8.0`.
+- d0addc1: The documentation moved to https://seroval.pages.dev. The READMEs and the package homepages now link to it. Links to https://seroval.vercel.app redirect there.
+
 ## 1.8.1
 
 ### Patch Changes
