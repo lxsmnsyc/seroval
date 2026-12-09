@@ -1,7 +1,7 @@
 // oxlint-disable no-unsafe-type-assertion -- Each check has tested the decoded value's type first.
 import fc from 'fast-check';
 import { type Stream, createStream, isStream } from '../../src';
-import { valueArb } from './arbitraries';
+import { isAdoptedValue, valueArb } from './arbitraries';
 import findDifference from './compare';
 
 /**
@@ -26,21 +26,9 @@ export interface AsyncRoot {
 
 const delayArb = fc.constantFrom(-1, 0, 1, 5);
 
-/**
- * Checks if native code would adopt the item: `resolve` and `yield` call the
- * `then` method of a promise or of any object that has one.
- */
+/** Checks if native code would adopt the item, as `resolve` and `yield` do. */
 function isAdopted(entry: Item): boolean {
-  if ('spec' in entry) {
-    return entry.spec.kind === 'promise';
-  }
-  const value: unknown = entry.value;
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'then' in value &&
-    typeof value.then === 'function'
-  );
+  return 'spec' in entry ? entry.spec.kind === 'promise' : isAdoptedValue(entry.value);
 }
 
 const { item } = fc.letrec<{ item: Item; spec: AsyncSpec }>((tie) => ({
@@ -75,7 +63,7 @@ const { item } = fc.letrec<{ item: Item; spec: AsyncSpec }>((tie) => ({
       ),
       delay: delayArb,
     }),
-  ) as fc.Arbitrary<AsyncSpec>,
+  ),
 }));
 
 const specArb = item
@@ -86,7 +74,13 @@ export const asyncRootArb: fc.Arbitrary<AsyncRoot> = fc
   .tuple(
     fc.array(specArb, { minLength: 1, maxLength: 3 }),
     fc.array(
-      fc.tuple(fc.string({ maxLength: 4 }), fc.oneof(fc.nat(), valueArb.map((value) => ({ value })))),
+      fc.tuple(
+        fc.string({ maxLength: 4 }),
+        fc.oneof(
+          fc.nat(),
+          valueArb.map((value) => ({ value })),
+        ),
+      ),
       { minLength: 1, maxLength: 4 },
     ),
   )
@@ -115,7 +109,10 @@ function buildItem(entry: Item, built: Map<AsyncSpec, unknown>): unknown {
   return 'spec' in entry ? buildSpec(entry.spec, built) : entry.value;
 }
 
-function buildStream(spec: Extract<AsyncSpec, { kind: 'stream' }>, built: Map<AsyncSpec, unknown>): Stream<unknown> {
+function buildStream(
+  spec: Extract<AsyncSpec, { kind: 'stream' }>,
+  built: Map<AsyncSpec, unknown>,
+): Stream<unknown> {
   const stream = createStream<unknown>();
   function emit(): void {
     for (const entry of spec.items) {
@@ -131,7 +128,7 @@ function buildStream(spec: Extract<AsyncSpec, { kind: 'stream' }>, built: Map<As
   if (spec.delay < 0) {
     emit();
   } else {
-    void wait(spec.delay).then(emit);
+    setTimeout(emit, spec.delay);
   }
   return stream;
 }
@@ -146,7 +143,8 @@ function buildSpec(spec: AsyncSpec, built: Map<AsyncSpec, unknown>): unknown {
     case 'promise': {
       const settled = spec.ok
         ? Promise.resolve(buildItem(spec.value, built))
-        : Promise.reject(buildItem(spec.value, built));
+        : // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- A promise can reject with any value.
+          Promise.reject(buildItem(spec.value, built));
       settled.catch(() => undefined);
       value = spec.delay < 0 ? settled : wait(spec.delay).then(async () => await settled);
       // The rejection is checked later. Mark it handled until then.
@@ -158,7 +156,7 @@ function buildSpec(spec: AsyncSpec, built: Map<AsyncSpec, unknown>): unknown {
       break;
     case 'iterable':
       value = {
-        async *[Symbol.asyncIterator](): AsyncGenerator<unknown> {
+        async *[Symbol.asyncIterator](): AsyncGenerator {
           for (const entry of spec.items) {
             await wait(spec.delay);
             yield buildItem(entry, built);
@@ -213,12 +211,16 @@ async function collectStream(stream: Stream<unknown>): Promise<{ items: unknown[
 }
 
 function hasMethod(value: unknown, name: string): boolean {
-  return typeof value === 'object' && value !== null && typeof (value as Record<string, unknown>)[name] === 'function';
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as Record<string, unknown>)[name] === 'function'
+  );
 }
 
 class Checker {
   // A decoded value for each spec, so a shared spec decodes to one value.
-  private decoded = new Map<AsyncSpec, unknown>();
+  private readonly decoded = new Map<AsyncSpec, unknown>();
 
   async checkItem(actual: unknown, entry: Item, path: string): Promise<string | undefined> {
     if ('value' in entry) {
@@ -284,11 +286,15 @@ class Checker {
         return await this.checkItems(items, spec.items, path);
       }
     }
+    return undefined;
   }
 }
 
 /** Describes the first place where a decoded value differs from its spec, if any. */
-export async function findAsyncDifference(actual: unknown, root: AsyncRoot): Promise<string | undefined> {
+export async function findAsyncDifference(
+  actual: unknown,
+  root: AsyncRoot,
+): Promise<string | undefined> {
   if (typeof actual !== 'object' || actual === null) {
     return '$: not an object';
   }

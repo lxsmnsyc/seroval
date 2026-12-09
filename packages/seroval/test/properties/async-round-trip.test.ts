@@ -112,7 +112,10 @@ describe('async round trip', () => {
     await fc.assert(
       fc.asyncProperty(asyncRootArb, cutsArb, async (root, cuts) => {
         const bytes = await encode(buildAsyncValue(root));
-        const result = await settleWithin(decode(split(bytes, cuts), { onError: rethrow }), 'deserialize');
+        const result = await settleWithin(
+          decode(split(bytes, cuts), { onError: rethrow }),
+          'deserialize',
+        );
         await expectSameAsync(result.value, root);
       }),
       FUZZ_PARAMETERS,

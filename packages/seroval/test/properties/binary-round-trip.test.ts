@@ -1,8 +1,11 @@
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
-import { FUZZ_PARAMETERS, valueArb } from './arbitraries';
+import { FUZZ_PARAMETERS, isAdoptedValue, valueArb } from './arbitraries';
+
 import { cutsArb, decode, encode, settleWithin, split } from './binary';
 import findDifference from './compare';
+
+const promisedValueArb = valueArb.filter((value) => !isAdoptedValue(value));
 
 function expectSame(actual: unknown, expected: unknown): void {
   const difference = findDifference(actual, expected);
@@ -32,7 +35,8 @@ describe('binary round trip', () => {
 
   it('a promise of the value', async () => {
     await fc.assert(
-      fc.asyncProperty(valueArb, cutsArb, async (value, cuts) => {
+      // `resolve` adopts a thenable, so a promise never holds one.
+      fc.asyncProperty(promisedValueArb, cutsArb, async (value, cuts) => {
         const bytes = await encode({ value: Promise.resolve(value) });
         const result = await settleWithin(
           decode<{ value: Promise<unknown> }>(split(bytes, cuts), { onError: rethrow }),

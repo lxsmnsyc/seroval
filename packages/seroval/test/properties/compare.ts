@@ -25,7 +25,12 @@ function compareBytes(actual: ArrayBufferLike, expected: ArrayBufferLike): boole
   return true;
 }
 
-function findKeyDifference(actual: object, expected: object, path: string, pairs: Pairs): string | undefined {
+function findKeyDifference(
+  actual: object,
+  expected: object,
+  path: string,
+  pairs: Pairs,
+): string | undefined {
   // Seroval assigns back-references to cycles after the other keys, so the key
   // order may change.
   const actualKeys = Object.keys(actual).sort();
@@ -83,15 +88,27 @@ function findEntryDifference(
   return undefined;
 }
 
-function findObjectDifference(actual: object, expected: object, path: string, pairs: Pairs): string | undefined {
+function findObjectDifference(
+  actual: object,
+  expected: object,
+  path: string,
+  pairs: Pairs,
+): string | undefined {
   if (expected instanceof Map) {
-    return findEntryDifference((actual as Map<unknown, unknown>).entries(), expected.entries(), path, pairs);
+    return findEntryDifference(
+      (actual as Map<unknown, unknown>).entries(),
+      expected.entries(),
+      path,
+      pairs,
+    );
   }
   if (expected instanceof Set) {
     return findEntryDifference(actual as Set<unknown>, expected, path, pairs);
   }
   if (expected instanceof Date) {
-    return Object.is((actual as Date).getTime(), expected.getTime()) ? undefined : `${path}: different time`;
+    return Object.is((actual as Date).getTime(), expected.getTime())
+      ? undefined
+      : `${path}: different time`;
   }
   if (expected instanceof RegExp) {
     const regexp = actual as RegExp;
@@ -121,10 +138,17 @@ function findObjectDifference(actual: object, expected: object, path: string, pa
     if (difference || !(expected instanceof AggregateError)) {
       return difference;
     }
-    return findDifferenceAt((error as AggregateError).errors, expected.errors, `${path}.errors`, pairs);
+    return findDifferenceAt(
+      (error as AggregateError).errors,
+      expected.errors,
+      `${path}.errors`,
+      pairs,
+    );
   }
   if (Object.prototype.toString.call(expected).startsWith('[object Temporal.')) {
-    return String(actual) === String(expected) ? undefined : `${path}: ${String(actual)} instead of ${String(expected)}`;
+    return String(actual) === String(expected)
+      ? undefined
+      : `${path}: ${String(actual)} instead of ${String(expected)}`;
   }
   if (Symbol.iterator in expected && Object.hasOwn(expected, Symbol.iterator)) {
     if (!Object.hasOwn(actual, Symbol.iterator)) {
@@ -146,14 +170,23 @@ function findObjectDifference(actual: object, expected: object, path: string, pa
     expected instanceof Boolean ||
     expected instanceof BigInt
   ) {
-    return Object.is(actual.valueOf(), expected.valueOf()) ? undefined : `${path}: different boxed value`;
+    return Object.is(actual.valueOf(), expected.valueOf())
+      ? undefined
+      : `${path}: different boxed value`;
   }
   return findKeyDifference(actual, expected, path, pairs);
 }
 
-function findDifferenceAt(actual: unknown, expected: unknown, path: string, pairs: Pairs): string | undefined {
+function findDifferenceAt(
+  actual: unknown,
+  expected: unknown,
+  path: string,
+  pairs: Pairs,
+): string | undefined {
   if (typeof expected !== 'object' || expected === null) {
-    return Object.is(actual, expected) ? undefined : `${path}: ${String(actual)} instead of ${String(expected)}`;
+    return Object.is(actual, expected)
+      ? undefined
+      : `${path}: ${String(actual)} instead of ${String(expected)}`;
   }
   if (typeof actual !== 'object' || actual === null) {
     return `${path}: ${String(actual)} instead of an object`;

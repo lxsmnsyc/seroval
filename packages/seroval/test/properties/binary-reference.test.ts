@@ -248,9 +248,7 @@ async function runSession(session: number[][][]): Promise<void> {
     // A rejection is expected and checked by nothing: mark it handled now,
     // not at the end of the session, so it never counts as unhandled.
     adoptions.push(
-      payload.result
-        .then(async (result) => await adopt(result.value))
-        .catch(() => undefined),
+      payload.result.then(async (result) => await adopt(result.value)).catch(() => undefined),
     );
     const chunks = session[p];
     for (let c = 0; c < chunks.length; c++) {

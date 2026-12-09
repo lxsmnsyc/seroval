@@ -59,7 +59,14 @@ const hostileByteArb = fc.oneof(
 const positionArb = fc.double({ min: 0, max: 1, noNaN: true });
 
 const mutationArb: fc.Arbitrary<Mutation> = fc.oneof(
-  { weight: 4, arbitrary: fc.record({ kind: fc.constant('set' as const), at: positionArb, byte: hostileByteArb }) },
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      kind: fc.constant('set' as const),
+      at: positionArb,
+      byte: hostileByteArb,
+    }),
+  },
   {
     weight: 2,
     arbitrary: fc.record({

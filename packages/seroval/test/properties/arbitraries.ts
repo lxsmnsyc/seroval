@@ -26,7 +26,15 @@ const TRICKY_KEYS = ['__proto__', 'constructor', 'prototype', 'toString', 'value
 
 const REGEXP_FLAGS = ['', 'g', 'i', 'm', 's', 'u', 'y', 'd', 'gimsuy', 'v'];
 
-const ERROR_CONSTRUCTORS = [Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError];
+const ERROR_CONSTRUCTORS = [
+  Error,
+  EvalError,
+  RangeError,
+  ReferenceError,
+  SyntaxError,
+  TypeError,
+  URIError,
+];
 
 function escapeRegExpSource(source: string): string {
   return source.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
@@ -130,13 +138,25 @@ const temporalArb = fc.oneof(
     .integer({ min: -8_640_000_000_000, max: 8_640_000_000_000 })
     .map((ms) => Temporal.Instant.fromEpochMilliseconds(ms)),
   fc
-    .tuple(fc.integer({ min: 1, max: 9999 }), fc.integer({ min: 1, max: 12 }), fc.integer({ min: 1, max: 28 }))
+    .tuple(
+      fc.integer({ min: 1, max: 9999 }),
+      fc.integer({ min: 1, max: 12 }),
+      fc.integer({ min: 1, max: 28 }),
+    )
     .map(([year, month, day]) => Temporal.PlainDate.from({ year, month, day })),
   fc
-    .tuple(fc.integer({ min: 0, max: 23 }), fc.integer({ min: 0, max: 59 }), fc.integer({ min: 0, max: 999 }))
+    .tuple(
+      fc.integer({ min: 0, max: 23 }),
+      fc.integer({ min: 0, max: 59 }),
+      fc.integer({ min: 0, max: 999 }),
+    )
     .map(([hour, minute, millisecond]) => Temporal.PlainTime.from({ hour, minute, millisecond })),
   fc
-    .tuple(fc.integer({ min: 1, max: 9999 }), fc.integer({ min: 1, max: 12 }), fc.integer({ min: 0, max: 23 }))
+    .tuple(
+      fc.integer({ min: 1, max: 9999 }),
+      fc.integer({ min: 1, max: 12 }),
+      fc.integer({ min: 0, max: 23 }),
+    )
     .map(([year, month, hour]) => Temporal.PlainDateTime.from({ year, month, day: 1, hour })),
   fc
     .tuple(fc.integer({ min: 1, max: 9999 }), fc.integer({ min: 1, max: 12 }))
@@ -146,7 +166,9 @@ const temporalArb = fc.oneof(
     .map(([month, day]) => Temporal.PlainMonthDay.from({ month, day })),
   fc
     .tuple(fc.integer({ min: -1000, max: 1000 }), fc.integer({ min: 0, max: 59 }))
-    .map(([hours, minutes]) => Temporal.Duration.from({ hours, minutes: hours < 0 ? -minutes : minutes })),
+    .map(([hours, minutes]) =>
+      Temporal.Duration.from({ hours, minutes: hours < 0 ? -minutes : minutes }),
+    ),
   fc
     .tuple(
       fc.integer({ min: 0, max: 4_000_000_000_000 }),
@@ -203,11 +225,17 @@ const { tree } = fc.letrec<{ tree: unknown; node: unknown }>((tie) => ({
     fc
       .dictionary(keyArb, tie('tree'), { maxKeys: 6, noNullPrototype: true })
       .map(createNullPrototypeObject),
-    fc.array(fc.tuple(tie('tree'), tie('tree')), { maxLength: 6 }).map((entries) => new Map(entries)),
+    fc
+      .array(fc.tuple(tie('tree'), tie('tree')), { maxLength: 6 })
+      .map((entries) => new Map(entries)),
     fc.array(tie('tree'), { maxLength: 6 }).map((items) => new Set(items)),
     fc.array(tie('tree'), { maxLength: 4 }).map(createIterable),
     fc
-      .tuple(fc.nat({ max: ERROR_CONSTRUCTORS.length - 1 }), fc.string({ maxLength: 16 }), tie('tree'))
+      .tuple(
+        fc.nat({ max: ERROR_CONSTRUCTORS.length - 1 }),
+        fc.string({ maxLength: 16 }),
+        tie('tree'),
+      )
       .map(createError),
     fc.array(tie('tree'), { maxLength: 4 }).map((errors) => {
       const error = new AggregateError(errors, 'aggregate');
@@ -364,7 +392,17 @@ function applyFlags(root: unknown, flags: [number, ObjectFlag][]): unknown {
     return root;
   }
   for (const [index, flag] of flags) {
-    Object[flag](targets[index % targets.length]);
+    const target = targets[index % targets.length];
+    switch (flag) {
+      case 'freeze':
+        Object.freeze(target);
+        break;
+      case 'seal':
+        Object.seal(target);
+        break;
+      default:
+        Object.preventExtensions(target);
+    }
   }
   return root;
 }
@@ -373,9 +411,12 @@ export const valueArb = fc
   .tuple(
     tree,
     fc.array(fc.tuple(fc.nat(), fc.nat()), { maxLength: 4 }),
-    fc.array(fc.tuple(fc.nat(), fc.constantFrom<ObjectFlag>('freeze', 'seal', 'preventExtensions')), {
-      maxLength: 2,
-    }),
+    fc.array(
+      fc.tuple(fc.nat(), fc.constantFrom<ObjectFlag>('freeze', 'seal', 'preventExtensions')),
+      {
+        maxLength: 2,
+      },
+    ),
   )
   .map(([root, links, flags]) => applyFlags(linkContainers(root, links), flags));
 
@@ -385,7 +426,23 @@ export const NUM_RUNS = Number(process.env.FUZZ_RUNS) || 200;
 /** Set `FUZZ_SEED` (and `FUZZ_PATH`) to replay a failure that fast-check reported. */
 export const FUZZ_PARAMETERS: fc.Parameters<unknown> = {
   numRuns: NUM_RUNS,
+  // A run that never settles fails with its seed and counterexample instead
+  // of hanging until the test timeout.
+  plugins: [fc.timeout(30_000)],
   seed: process.env.FUZZ_SEED ? Number(process.env.FUZZ_SEED) : undefined,
   path: process.env.FUZZ_PATH,
   endOnFailure: !!process.env.FUZZ_PATH,
 };
+
+/**
+ * Checks if `resolve`, `await` or `yield` would adopt the value: they call the
+ * `then` method of any object that has one.
+ */
+export function isAdoptedValue(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'then' in value &&
+    typeof value.then === 'function'
+  );
+}

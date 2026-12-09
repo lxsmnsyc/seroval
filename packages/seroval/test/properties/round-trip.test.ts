@@ -14,8 +14,11 @@ import {
   toJSON,
   toJSONAsync,
 } from '../../src';
-import { FUZZ_PARAMETERS, valueArb } from './arbitraries';
+import { FUZZ_PARAMETERS, isAdoptedValue, valueArb } from './arbitraries';
+
 import findDifference from './compare';
+
+const promisedValueArb = valueArb.filter((value) => !isAdoptedValue(value));
 
 // Runs cross-reference output the way a page would: `$R` holds the references.
 function evaluateCross(source: string): unknown {
@@ -99,7 +102,8 @@ describe('round trip', () => {
       fc.asyncProperty(valueArb, async (value) => {
         const output = await serializeAsync(value);
         expectScriptSafe(output);
-        expectSame(await deserialize(output), value);
+        // The decoded value is never awaited: `await` would adopt a thenable.
+        expectSame(deserialize(output), value);
       }),
       FUZZ_PARAMETERS,
     );
@@ -119,7 +123,7 @@ describe('round trip', () => {
       fc.asyncProperty(valueArb, async (value) => {
         const output = await crossSerializeAsync(value);
         expectScriptSafe(output);
-        expectSame(await evaluateCross(output), value);
+        expectSame(evaluateCross(output), value);
       }),
       FUZZ_PARAMETERS,
     );
@@ -137,7 +141,8 @@ describe('round trip', () => {
 
   it('a promise of the value survives the async modes', async () => {
     await fc.assert(
-      fc.asyncProperty(valueArb, async (value) => {
+      // `resolve` adopts a thenable, so a promise never holds one.
+      fc.asyncProperty(promisedValueArb, async (value) => {
         const source = { value: Promise.resolve(value) };
         const vanilla = deserialize<typeof source>(await serializeAsync(source));
         expectSame(await vanilla.value, value);

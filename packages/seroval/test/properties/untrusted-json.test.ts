@@ -70,7 +70,10 @@ interface Mutation {
   field: string;
   // `reuse` puts another object of the same tree in the field, so the mutation
   // can forge shared references and cycles.
-  value: { kind: 'hostile'; value: unknown } | { kind: 'reuse'; index: number } | { kind: 'delete' };
+  value:
+    | { kind: 'hostile'; value: unknown }
+    | { kind: 'reuse'; index: number }
+    | { kind: 'delete' };
 }
 
 const mutationArb: fc.Arbitrary<Mutation> = fc.record({

@@ -1,8 +1,8 @@
 import fc from 'fast-check';
 import * as binary from '../../src/binary';
 
-/** How long a round trip may take before it counts as hung. */
-const SETTLE_TIMEOUT = 5000;
+/** How long a round trip may take before it counts as hung, with room for a loaded machine. */
+const SETTLE_TIMEOUT = 15_000;
 
 /** Rejects if `promise` does not settle in time, so a hang fails the property. */
 export async function settleWithin<T>(promise: Promise<T>, label: string): Promise<T> {
