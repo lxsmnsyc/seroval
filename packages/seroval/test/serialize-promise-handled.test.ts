@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { Feature, crossSerializeAsync, crossSerializeStream, serializeAsync } from '../src';
+import {
+  Feature,
+  compileJSON,
+  createPlugin,
+  crossSerializeAsync,
+  crossSerializeStream,
+  serializeAsync,
+  toJSONAsync,
+} from '../src';
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 2; i++) {
@@ -60,6 +68,28 @@ const FEATURE_VARIANTS = [
   ['no AggregateError', Feature.AggregateError],
 ] as const;
 
+class ThenableReason {
+  readonly marker = true;
+}
+
+// A plugin can produce a rejection reason with a `then` that rejects.
+const THENABLE_PLUGIN = createPlugin<ThenableReason, Record<string, never>>({
+  tag: 'test/thenable-reason',
+  test: (value) => value instanceof ThenableReason,
+  parse: {
+    sync: () => ({}),
+    // oxlint-disable-next-line typescript/require-await -- The parse key must return a promise.
+    async: async () => ({}),
+  },
+  serialize: () => '{then(r,j){j(new Error("then"))}}',
+  deserialize: () => new ThenableReason(),
+});
+
+function createThenableRejection(): Record<string, unknown> {
+  // oxlint-disable-next-line prefer-promise-reject-errors -- The reason is a thenable.
+  return { ignored: Promise.reject(new ThenableReason()) };
+}
+
 function createCyclicRejection(): Record<string, unknown> {
   const root: Record<string, unknown> = {};
   // oxlint-disable-next-line prefer-promise-reject-errors -- The rejection reason is the parent.
@@ -94,6 +124,31 @@ for (const [label, disabledFeatures] of FEATURE_VARIANTS) {
       });
       expect(unhandled).toBe(0);
       await expect(holder[0].self).rejects.toBe(holder[0]);
+    });
+
+    it('serializeAsync: a rejection reason with a rejecting then is handled', async () => {
+      const code = await serializeAsync(createThenableRejection(), {
+        disabledFeatures,
+        plugins: [THENABLE_PLUGIN],
+      });
+      expect(await countUnhandled(() => evaluateVanilla(code))).toBe(0);
+    });
+
+    it('compileJSON: an ignored rejected promise is handled', async () => {
+      const json = await toJSONAsync(
+        { ignored: Promise.reject(new Error('ignored')), n: 1 },
+        { disabledFeatures },
+      );
+      const code = compileJSON(json);
+      expect(await countUnhandled(() => evaluateVanilla(code))).toBe(0);
+    });
+
+    it('crossSerializeAsync: a rejection reason with a rejecting then is handled', async () => {
+      const code = await crossSerializeAsync(createThenableRejection(), {
+        disabledFeatures,
+        plugins: [THENABLE_PLUGIN],
+      });
+      expect(await countUnhandled(() => evaluateCross([], code))).toBe(0);
     });
 
     it('crossSerializeAsync: an ignored rejected promise is handled', async () => {

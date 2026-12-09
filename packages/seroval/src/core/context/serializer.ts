@@ -1145,11 +1145,13 @@ function serializeError(ctx: SerializerContext, node: SerovalErrorNode): string 
 }
 
 // A rejected promise nobody reads would cause an unhandled rejection, which
-// stops a Node process by default. `catch(Object)` marks the promise as handled
-// and the wrapper returns the same promise, so code that awaits it still gets
-// the rejection.
-function markHandled(promise: string): string {
-  return '(' + createFunction(['p'], '(p.catch(Object),p)') + ')(' + promise + ')';
+// stops a Node process by default. The wrapper marks the promise as handled and
+// returns the same promise, so code that awaits it still gets the rejection.
+// The handler is a no-op function: `Object` would return a reason that has a
+// `then`, and the derived promise would adopt it.
+function wrapHandled(promise: string): string {
+  const noop = createEffectfulFunction([], '');
+  return '(' + createFunction(['p'], '(p.catch(' + noop + '),p)') + ')(' + promise + ')';
 }
 
 function serializePromise(ctx: SerializerContext, node: SerovalPromiseNode): string {
@@ -1167,7 +1169,7 @@ function serializePromise(ctx: SerializerContext, node: SerovalPromiseNode): str
     const ref = getRefParam(ctx, (fulfilled as SerovalIndexedValueNode).i);
     serialized = node.s
       ? promiseConstructor + '().then(' + createFunction([], ref) + ')'
-      : markHandled(
+      : wrapHandled(
           promiseConstructor + '().catch(' + createEffectfulFunction([], 'throw ' + ref) + ')',
         );
   } else {
@@ -1177,7 +1179,7 @@ function serializePromise(ctx: SerializerContext, node: SerovalPromiseNode): str
     // just inline the value/reference here
     serialized = promiseConstructor + '(' + result + ')';
     if (!node.s) {
-      serialized = markHandled(serialized);
+      serialized = wrapHandled(serialized);
     }
   }
   return serialized;
