@@ -29,6 +29,9 @@ export const PROMISE_SUCCESS = (resolver: PromiseConstructorResolver, data: unkn
 };
 
 export const PROMISE_FAILURE = (resolver: PromiseConstructorResolver, data: unknown): void => {
+  // Mark the promise as handled so a rejection nobody reads does not stop the
+  // process. Code that awaits the promise still gets the rejection.
+  resolver.p.catch(() => {});
   resolver.f(data);
   resolver.p.s = 2;
   resolver.p.v = data;
