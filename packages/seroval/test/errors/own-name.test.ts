@@ -11,6 +11,7 @@ import {
   toJSON,
   toJSONAsync,
 } from '../../src';
+import { Feature } from '../../src/shared';
 import { roundtrip } from '../binary/utils';
 
 type ErrorFactory = [string, () => Error];
@@ -55,20 +56,32 @@ function evaluateCross(code: string): Error {
 
 type Run = (source: Error) => Error | Promise<Error>;
 
-const MODES: [string, Run][] = [
-  ['serialize', (source) => evaluate(serialize(source))],
-  ['serializeAsync', async (source) => evaluate(await serializeAsync(source))],
-  ['toJSON', (source) => fromJSON<Error>(toJSON(source))],
-  ['toJSONAsync', async (source) => fromJSON<Error>(await toJSONAsync(source))],
-  ['crossSerialize', (source) => evaluateCross(crossSerialize(source))],
-  ['crossSerializeAsync', async (source) => evaluateCross(await crossSerializeAsync(source))],
-  ['toCrossJSON', (source) => fromCrossJSON<Error>(toCrossJSON(source), { refs: new Map() })],
-  [
-    'toCrossJSONAsync',
-    async (source) => fromCrossJSON<Error>(await toCrossJSONAsync(source), { refs: new Map() }),
-  ],
-  ['binary', async (source) => (await roundtrip<Error>(source)).value],
-];
+function createModes(options: { disabledFeatures?: number }): [string, Run][] {
+  return [
+    ['serialize', (source) => evaluate(serialize(source, options))],
+    ['serializeAsync', async (source) => evaluate(await serializeAsync(source, options))],
+    ['toJSON', (source) => fromJSON<Error>(toJSON(source, options))],
+    ['toJSONAsync', async (source) => fromJSON<Error>(await toJSONAsync(source, options))],
+    ['crossSerialize', (source) => evaluateCross(crossSerialize(source, options))],
+    [
+      'crossSerializeAsync',
+      async (source) => evaluateCross(await crossSerializeAsync(source, options)),
+    ],
+    [
+      'toCrossJSON',
+      (source) => fromCrossJSON<Error>(toCrossJSON(source, options), { refs: new Map() }),
+    ],
+    [
+      'toCrossJSONAsync',
+      async (source) =>
+        fromCrossJSON<Error>(await toCrossJSONAsync(source, options), { refs: new Map() }),
+    ],
+    ['binary', async (source) => (await roundtrip<Error>(source, { serialize: options })).value],
+  ];
+}
+
+const MODES = createModes({});
+const MODES_WITHOUT_AGGREGATE = createModes({ disabledFeatures: Feature.AggregateError });
 
 describe('error own name', () => {
   for (const [mode, run] of MODES) {
@@ -82,6 +95,21 @@ describe('error own name', () => {
           if (!(source instanceof Custom || source instanceof CustomAggregate)) {
             expect(Object.getPrototypeOf(result)).toBe(Object.getPrototypeOf(source));
           }
+          expect(result.message).toBe('a');
+        });
+      }
+    });
+  }
+
+  // Without the feature an AggregateError is sent as a plain Error, so its
+  // name is the only thing that tells the decoder what it was.
+  for (const [mode, run] of MODES_WITHOUT_AGGREGATE) {
+    describe(`${mode} without AggregateError`, () => {
+      for (const [label, create] of CASES.filter(([name]) => name.startsWith('AggregateError'))) {
+        it(`keeps the name of ${label}`, async () => {
+          const source = create();
+          const result = await run(source);
+          expect(result.name).toBe(source.name);
           expect(result.message).toBe('a');
         });
       }

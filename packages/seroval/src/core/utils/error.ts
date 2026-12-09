@@ -26,20 +26,17 @@ export function getErrorConstructor(error: ErrorValue): ErrorConstructorTag {
   return ErrorConstructorTag.Error;
 }
 
-function isAggregateError(error: Error): boolean {
-  return typeof AggregateError !== 'undefined' && error instanceof AggregateError;
-}
-
 export function getErrorOptions(
   error: Error,
   features: number,
+  aggregate: boolean,
 ): Record<string, unknown> | undefined {
   // oxlint-disable-next-line no-unsafe-assignment -- Object.create returns any, and a null-prototype record is intended.
   const options: Record<string, unknown> = Object.create(null);
-  // The name the decoded constructor's prototype gives. `AggregateError` has
-  // no tag, so the plain `Error` tag would hide its own name `'Error'` and
-  // send its default name.
-  const construct = isAggregateError(error)
+  // The name the decoded constructor's prototype gives. `aggregate` is the
+  // node kind the encoder chose, because `AggregateError` has no tag and is
+  // sent as a plain `Error` when its feature is off.
+  const construct = aggregate
     ? 'AggregateError'
     : ERROR_CONSTRUCTOR_STRING[getErrorConstructor(error)];
   if (error.name !== construct) {

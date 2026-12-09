@@ -377,7 +377,11 @@ function parseError(
   id: number,
   current: Error,
 ): SerovalErrorNode | SerovalAggregateErrorNode {
-  const options = getErrorOptions(current, ctx.base.features);
+  const options = getErrorOptions(
+    current,
+    ctx.base.features,
+    type === SerovalNodeType.AggregateError,
+  );
   return createErrorNode(type, id, current, options ? parseProperties(ctx, depth, options) : NIL);
 }
 

@@ -736,14 +736,19 @@ function serializeError(ctx: SerializerContext, value: Error) {
   const writer = writeNode(ctx, SerovalBinaryType.Error, id, BYTE + UINT);
   writeByte(writer, getErrorConstructor(value));
   writeUint(writer, message);
-  serializeErrorProperties(ctx, id, value);
+  serializeErrorProperties(ctx, id, value, false);
   return id;
 }
 
 // Errors always end with a `Pending` node, even with no extra properties, so
 // the decoder can tell when the error is complete.
-function serializeErrorProperties(ctx: SerializerContext, id: number, value: Error): void {
-  const properties = getErrorOptions(value, ctx.features);
+function serializeErrorProperties(
+  ctx: SerializerContext,
+  id: number,
+  value: Error,
+  aggregate: boolean,
+): void {
+  const properties = getErrorOptions(value, ctx.features, aggregate);
   if (properties) {
     serializeProperties(ctx, id, properties);
   } else {
@@ -942,7 +947,7 @@ function serializeAggregateError(ctx: SerializerContext, value: AggregateError) 
   // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- `message` can be reassigned to any value.
   const message = serialize(ctx, '' + value.message);
   writeRefNode(ctx, SerovalBinaryType.AggregateError, id, message);
-  serializeErrorProperties(ctx, id, value);
+  serializeErrorProperties(ctx, id, value, true);
   return id;
 }
 
