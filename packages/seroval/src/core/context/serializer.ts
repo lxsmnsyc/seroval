@@ -634,15 +634,20 @@ function serializeArray(ctx: SerializerContext, node: SerovalArrayNode): string 
 }
 
 /**
- * Checks if the property is a string key whose value is a parent, which is
- * assigned after the literal.
+ * Finds the last key that is created where the object is created. A string
+ * key whose value is a parent is assigned later, and a key before the last
+ * held key needs a placeholder to keep its place.
  */
-function isStringKeyInStack(
+function findLastHeldKey(
   ctx: BaseSerializerContext,
-  key: SerovalObjectRecordKey,
-  val: SerovalNode,
-): boolean {
-  return typeof key === 'string' && isIndexedValueInStack(ctx, val);
+  keys: SerovalObjectRecordKey[],
+  values: SerovalNode[],
+): number {
+  let last = keys.length - 1;
+  while (last > 0 && typeof keys[last] === 'string' && isIndexedValueInStack(ctx, values[last])) {
+    last--;
+  }
+  return last;
 }
 
 function serializeProperty(
@@ -687,11 +692,7 @@ function serializeProperties(
   if (len > 0) {
     const values = record.v;
     ctx.base.stack.push(source.i);
-    // Find the last key that the literal holds
-    let last = len - 1;
-    while (last > 0 && isStringKeyInStack(ctx.base, keys[last], values[last])) {
-      last--;
-    }
+    const last = findLastHeldKey(ctx.base, keys, values);
     let result = serializeProperty(ctx, source, keys[0], values[0], last > 0);
     for (let i = 1, item: string; i < len; i++) {
       item = serializeProperty(ctx, source, keys[i], values[i], i < last);
@@ -798,11 +799,7 @@ function serializeAssignments(
     const mainAssignments: Assignment[] = [];
     const values = node.v;
     ctx.base.stack.push(source.i);
-    // Find the last key that the main list creates
-    let last = len - 1;
-    while (last > 0 && isStringKeyInStack(ctx.base, keys[last], values[last])) {
-      last--;
-    }
+    const last = findLastHeldKey(ctx.base, keys, values);
     for (let i = 0; i < len; i++) {
       serializeAssignment(ctx, source, mainAssignments, keys[i], values[i], i < last);
     }

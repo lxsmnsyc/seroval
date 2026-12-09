@@ -190,17 +190,17 @@ function createNonExtensible(): object {
 
 function createErrorField(): object {
   const error = new Error('boom');
-  const fields: Record<string, unknown> = Object.assign(error, { x: 1 });
-  fields.y = error;
-  fields.z = 2;
+  defineOwn(error, 'x', 1);
+  defineOwn(error, 'y', error);
+  defineOwn(error, 'z', 2);
   return error;
 }
 
 function createAggregateErrorField(): object {
   const error = new AggregateError([], 'boom');
-  const fields: Record<string, unknown> = Object.assign(error, { x: 1 });
-  fields.y = error;
-  fields.z = 2;
+  defineOwn(error, 'x', 1);
+  defineOwn(error, 'y', error);
+  defineOwn(error, 'z', 2);
   return error;
 }
 
