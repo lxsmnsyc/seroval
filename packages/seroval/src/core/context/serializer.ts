@@ -918,6 +918,7 @@ function serializeSetItem(
 }
 
 function serializeSet(ctx: SerializerContext, node: SerovalSetNode): string {
+  pushObjectFlag(ctx, node.o, node.i);
   let serialized = SET_CONSTRUCTOR;
   const items = node.a;
   const size = items.length;
@@ -1043,6 +1044,7 @@ function serializeMapEntry(
 }
 
 function serializeMap(ctx: SerializerContext, node: SerovalMapNode): string {
+  pushObjectFlag(ctx, node.o, node.i);
   let serialized = MAP_CONSTRUCTOR;
   const keys = node.e.k;
   const size = keys.length;

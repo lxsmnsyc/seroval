@@ -243,8 +243,24 @@ export function createErrorNode(
   );
 }
 
-export function createSetNode(id: number, items: SerovalNode[]): SerovalSetNode {
-  return createSerovalNode(SerovalNodeType.Set, id, NIL, NIL, NIL, NIL, NIL, items);
+export function createSetNode(
+  id: number,
+  current: Set<unknown>,
+  items: SerovalNode[],
+): SerovalSetNode {
+  return createSerovalNode(
+    SerovalNodeType.Set,
+    id,
+    NIL,
+    NIL,
+    NIL,
+    NIL,
+    NIL,
+    items,
+    NIL,
+    NIL,
+    getObjectFlag(current),
+  );
 }
 
 export function createIteratorFactoryInstanceNode(

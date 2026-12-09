@@ -458,6 +458,7 @@ function deserializeSet(
   for (let i = 0, items = node.a, len = items.length; i < len; i++) {
     result.add(deserialize(ctx, depth, items[i]));
   }
+  applyObjectFlag(result, node.o);
   return result;
 }
 
@@ -472,6 +473,7 @@ function deserializeMap(
   for (let i = 0, keys = node.e.k, vals = node.e.v, len = keys.length; i < len; i++) {
     result.set(deserialize(ctx, depth, keys[i]), deserialize(ctx, depth, vals[i]));
   }
+  applyObjectFlag(result, node.o);
   return result;
 }
 

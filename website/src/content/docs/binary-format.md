@@ -172,7 +172,7 @@ Type `9` (`09`). 6 bytes.
 | Offset | Field | Type | Description |
 | --- | --- | --- | --- |
 | 0 | type | `byte` | `9` |
-| 1 | target | `ref` to `Object`, `NullConstructor` or `Array` | The value to change. |
+| 1 | target | `ref` to `Object`, `NullConstructor`, `Array`, `Map` or `Set` | The value to change. |
 | 5 | flag | `byte` | See below. |
 
 Changes how `target` can be modified:
@@ -497,7 +497,7 @@ Type `27` (`1B`). 5 bytes.
 | 0 | type | `byte` | `27` |
 | 1 | id | `id` | The new value. |
 
-Declares an empty `Map`. `MapSet` nodes add its entries in insertion order.
+Declares an empty `Map`. `MapSet` nodes add its entries in insertion order. If it is frozen, sealed or not extensible, an `ObjectFlag` node follows its `Pending` node.
 
 ### MapSet
 
@@ -523,7 +523,7 @@ Type `29` (`1D`). 5 bytes.
 | 0 | type | `byte` | `29` |
 | 1 | id | `id` | The new value. |
 
-Declares an empty `Set`. `SetAdd` nodes add its values in insertion order.
+Declares an empty `Set`. `SetAdd` nodes add its values in insertion order. If it is frozen, sealed or not extensible, an `ObjectFlag` node follows its `Pending` node.
 
 ### SetAdd
 
