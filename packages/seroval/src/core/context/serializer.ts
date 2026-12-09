@@ -634,27 +634,51 @@ function serializeArray(ctx: SerializerContext, node: SerovalArrayNode): string 
   return '[]';
 }
 
+/**
+ * Finds the last key that is created where the object is created. A string
+ * key whose value is a parent is assigned later, and a key before the last
+ * held key needs a placeholder to keep its place.
+ */
+function findLastHeldKey(
+  ctx: BaseSerializerContext,
+  keys: SerovalObjectRecordKey[],
+  values: SerovalNode[],
+): number {
+  let last = keys.length - 1;
+  while (last > 0 && typeof keys[last] === 'string' && isIndexedValueInStack(ctx, values[last])) {
+    last--;
+  }
+  return last;
+}
+
 function serializeProperty(
   ctx: SerializerContext,
   source: SerovalNodeWithProperties,
   key: SerovalObjectRecordKey,
   val: SerovalNode,
+  hasLaterKey: boolean,
 ): string {
   if (typeof key === 'string') {
     const kind = getKeyKind(key);
+    let serializedKey: string;
+    if (key === '__proto__') {
+      // `__proto__` as an identifier or string key in an object literal is the
+      // prototype setter, not an own property; use a computed key so the
+      // round-trip preserves it as an actual own property.
+      serializedKey = '["' + key + '"]';
+    } else {
+      serializedKey = kind === KeyKind.Quoted ? '"' + key + '"' : key;
+    }
     if (isIndexedValueInStack(ctx.base, val)) {
       const refParam = getRefParam(ctx, (val as SerovalIndexedValueNode).i);
       markSerializerRef(ctx.base, source.i);
       createKeyAssign(ctx, source.i, kind, key, refParam);
-      return '';
+      // A key that stays in the literal comes after this one, so the literal
+      // creates this key with a placeholder to keep its place. The assignment
+      // sets the real value.
+      return hasLaterKey ? serializedKey + ':0' : '';
     }
-    if (key !== '__proto__') {
-      return (kind === KeyKind.Quoted ? '"' + key + '"' : key) + ':' + serialize(ctx, val);
-    }
-    // `__proto__` as an identifier or string key in an object literal is the
-    // prototype setter, not an own property; use a computed key so the
-    // round-trip preserves it as an actual own property.
-    return '["' + key + '"]:' + serialize(ctx, val);
+    return serializedKey + ':' + serialize(ctx, val);
   }
   return '[' + serialize(ctx, key) + ']:' + serialize(ctx, val);
 }
@@ -669,9 +693,10 @@ function serializeProperties(
   if (len > 0) {
     const values = record.v;
     ctx.base.stack.push(source.i);
-    let result = serializeProperty(ctx, source, keys[0], values[0]);
+    const last = findLastHeldKey(ctx.base, keys, values);
+    let result = serializeProperty(ctx, source, keys[0], values[0], last > 0);
     for (let i = 1, item: string; i < len; i++) {
-      item = serializeProperty(ctx, source, keys[i], values[i]);
+      item = serializeProperty(ctx, source, keys[i], values[i], i < last);
       result += (item && result && ',') + item;
     }
     ctx.base.stack.pop();
@@ -704,16 +729,26 @@ function serializeStringKeyAssignment(
   mainAssignments: Assignment[],
   key: string,
   value: SerovalNode,
+  hasLaterKey: boolean,
 ): void {
   const base = ctx.base;
   const serialized = serialize(ctx, value);
   const parentAssignment = base.assignments;
+  const kind = getKeyKind(key);
   // A value that references a parent must wait for the parent to exist,
   // so it stays in the outer assignment list.
-  if (!isIndexedValueInStack(base, value)) {
+  if (isIndexedValueInStack(base, value)) {
+    if (hasLaterKey) {
+      // The key is created with a placeholder in its place, so it keeps its
+      // place among the keys that the main list creates after it.
+      base.assignments = mainAssignments;
+      createKeyAssign(ctx, source.i, kind, key, '0');
+      base.assignments = parentAssignment;
+    }
+  } else {
     base.assignments = mainAssignments;
   }
-  createKeyAssign(ctx, source.i, getKeyKind(key), key, serialized);
+  createKeyAssign(ctx, source.i, kind, key, serialized);
   base.assignments = parentAssignment;
 }
 
@@ -737,9 +772,10 @@ function serializeAssignment(
   mainAssignments: Assignment[],
   key: SerovalObjectRecordKey,
   value: SerovalNode,
+  hasLaterKey: boolean,
 ): void {
   if (typeof key === 'string') {
-    serializeStringKeyAssignment(ctx, source, mainAssignments, key, value);
+    serializeStringKeyAssignment(ctx, source, mainAssignments, key, value, hasLaterKey);
   } else {
     const base = ctx.base;
     const parent = base.stack;
@@ -764,8 +800,9 @@ function serializeAssignments(
     const mainAssignments: Assignment[] = [];
     const values = node.v;
     ctx.base.stack.push(source.i);
+    const last = findLastHeldKey(ctx.base, keys, values);
     for (let i = 0; i < len; i++) {
-      serializeAssignment(ctx, source, mainAssignments, keys[i], values[i]);
+      serializeAssignment(ctx, source, mainAssignments, keys[i], values[i], i < last);
     }
     ctx.base.stack.pop();
     // These assignments hold the serialized values themselves, not references.
