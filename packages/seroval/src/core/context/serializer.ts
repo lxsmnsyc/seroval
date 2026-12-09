@@ -630,6 +630,7 @@ function serializeArray(ctx: SerializerContext, node: SerovalArrayNode): string 
     pushObjectFlag(ctx, node.o, node.i);
     return '[' + values + (isHoley ? ',]' : ']');
   }
+  pushObjectFlag(ctx, node.o, node.i);
   return '[]';
 }
 
