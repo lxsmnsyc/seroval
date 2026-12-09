@@ -8,6 +8,7 @@ import {
   toCrossJSONStream,
 } from '../src';
 import type { SerovalNode, StreamParsePluginContext } from '../src';
+import { SerovalNodeType } from '../src/core/constants';
 import { createStreamParserContext, startStreamParse } from '../src/core/context/stream-parser';
 
 function endedStream(thrown: unknown): ReturnType<typeof createStream<unknown>> {
@@ -140,7 +141,7 @@ describe('stream ended before serialization', () => {
     pluginCtx.onParse(node);
     pluginCtx.popPendingState();
     // The plugin node, the node it queued and the replayed event.
-    expect(nodes.length).toBeGreaterThanOrEqual(3);
+    expect(nodes).toHaveLength(3);
     expect(ctx.state.alive).toBe(false);
     expect(done).toBe(1);
   });
@@ -191,5 +192,48 @@ describe('stream ended before serialization', () => {
       evaluateChunk(chunk, refs);
     }
     expect(refs).toContain(Symbol.asyncIterator);
+  });
+
+  it('emits held-back replay events before a live event that arrives first', async () => {
+    const token = {};
+    let pluginCtx!: StreamParsePluginContext;
+    const plugin = createPlugin<object, Record<string, never>>({
+      tag: 'held-back-order',
+      test: (value) => value === token,
+      parse: {
+        stream(_value, current) {
+          pluginCtx = current;
+          current.pushPendingState();
+          return {};
+        },
+      },
+      serialize: () => '({})',
+      deserialize: () => token,
+    });
+    const live = createLiveStream<unknown>();
+    const nodes: SerovalNode[] = [];
+    const ctx = createStreamParserContext({
+      plugins: [plugin],
+      onParse(node) {
+        nodes.push(node);
+      },
+    });
+    startStreamParse(ctx, [token, live.stream]);
+    const node = pluginCtx.parse({ s: endedStream(1) });
+    const written = live.producer.write(2);
+    await Promise.resolve();
+    await Promise.resolve();
+    const types: number[] = [];
+    for (const entry of nodes) {
+      types.push(entry.t);
+    }
+    const replay = types.indexOf(SerovalNodeType.StreamThrow);
+    const next = types.indexOf(SerovalNodeType.StreamNext);
+    expect(replay).toBeGreaterThan(-1);
+    expect(next).toBeGreaterThan(replay);
+    pluginCtx.onParse(node);
+    pluginCtx.popPendingState();
+    await written;
+    await live.producer.close(3);
   });
 });

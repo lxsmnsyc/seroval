@@ -447,16 +447,19 @@ function popPendingState(ctx: StreamParserContext): void {
 
 /**
  * Parses the replayed events that were held back while their parent value was
- * parsed. An event can hold another replay stream, so the list is read again
- * until it is empty.
+ * parsed. The list is taken out first, so an event that holds another replay
+ * stream collects its own held-back events, which its parse flushes in turn.
  */
 function flushDeferred(ctx: StreamParserContext): void {
   const state = ctx.state;
   while (state.alive && state.deferred.length > 0) {
-    const run = state.deferred.shift()!;
-    run();
+    const list = state.deferred;
+    state.deferred = [];
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Running an event can stop the parser.
+    for (let i = 0, len = list.length; i < len && state.alive; i++) {
+      list[i]();
+    }
   }
-  state.deferred.length = 0;
 }
 
 /**
@@ -473,6 +476,10 @@ function parseEvent(
   accept: (() => void) | undefined,
 ): unknown {
   const state = ctx.state;
+  // Events held back for a parent that is not queued yet come before this one.
+  if (state.parsing === 0) {
+    flushDeferred(ctx);
+  }
   const record: OutputRecord = { node: NIL, initial: false, accept, refs: ctx.base.refs.size };
   let failure: { value: unknown } | undefined;
   state.queue.push(record);
@@ -489,7 +496,7 @@ function parseEvent(
   }
   if (failure) {
     // The parser stops, so the events other streams held back are dropped too.
-    state.deferred.length = 0;
+    state.deferred = [];
     stopStreamParse(ctx, 1, failure.value);
   } else {
     flushDeferred(ctx);
@@ -636,7 +643,7 @@ export function startStreamParse(ctx: StreamParserContext, current: unknown): vo
     if (failure) {
       // Nothing was emitted, so no id from this parse may stay.
       rollbackRefs(refs, size);
-      state.deferred.length = 0;
+      state.deferred = [];
       if (state.alive) {
         stopStreamParse(ctx, 1, failure.value);
       } else {
