@@ -246,9 +246,9 @@ function assignIndexedValue<T>(ctx: DeserializerContext, id: number, value: T): 
 
 function deserializeIndexedValue(ctx: DeserializerContext, node: SerovalIndexedValueNode): unknown {
   const refs = ctx.base.refs;
-  // A node declares its id before any node refers to it. A factory node
-  // declares its id without a value, so the type map counts as a declaration.
-  if (!(refs.has(node.i) || refs.types.has(node.i))) {
+  // A node stores its value under its id before any node refers to it. A
+  // factory node stores `undefined`, which `has` still counts.
+  if (!refs.has(node.i)) {
     throw new SerovalMalformedNodeError(node, 'reference to an id that is not declared');
   }
   return refs.get(node.i);
@@ -777,7 +777,7 @@ function deserializeIteratorFactory(
   depth: number,
   node: SerovalIteratorFactoryNode,
 ): unknown {
-  assignNodeType(ctx, node.i, node.t);
+  assignIndexedValue(ctx, node.i, NIL);
   deserialize(ctx, depth, node.f);
   return NIL;
 }
@@ -787,7 +787,7 @@ function deserializeAsyncIteratorFactory(
   depth: number,
   node: SerovalAsyncIteratorFactoryNode,
 ): unknown {
-  assignNodeType(ctx, node.i, node.t);
+  assignIndexedValue(ctx, node.i, NIL);
   deserialize(ctx, depth, node.a[1]);
   return NIL;
 }
