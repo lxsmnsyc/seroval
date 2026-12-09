@@ -5,7 +5,19 @@ import { REFERENCES, SYMBOL_KEYS } from './arbitraries';
 // Error fields differently from how seroval rebuilds them. This one also checks
 // that shared references and cycles come back with the same shape.
 
+// What this comparison leaves out on purpose:
+// - Extra own keys on a Date, RegExp, typed array, boxed primitive, Map or Set.
+//   The generators never add them, and seroval does not promise to keep them.
+// - `RegExp.lastIndex`. It is state of a run, not part of the value.
+// - Non-enumerable keys, other than the ones it names: `message`, `cause`,
+//   `errors` and the symbol keys. Seroval sends only what it knows.
+// - Getters and setters. The generators build data properties only, and
+//   reading a getter would run code of the value.
+// - The `stack` of an error in a mode run without `Feature.ErrorPrototypeStack`.
+
 interface Pairs {
+  // The error stack is not compared when the mode was told to drop it.
+  ignoreStack: boolean;
   // Original object to decoded object, and back.
   decoded: Map<object, object>;
   original: Map<object, object>;
@@ -164,8 +176,14 @@ function findObjectDifference(
     if (error.name !== name) {
       return `${path}: name ${JSON.stringify(error.name)} instead of ${JSON.stringify(name)}`;
     }
-    if (error.message !== expected.message) {
-      return `${path}: message ${JSON.stringify(error.message)} instead of ${JSON.stringify(expected.message)}`;
+    // A message that is not a string is sent as one.
+    const message = '' + (expected.message as unknown);
+    if (error.message !== message) {
+      return `${path}: message ${JSON.stringify(error.message)} instead of ${JSON.stringify(message)}`;
+    }
+    // A stack that the test removed is not sent, and the decoder makes its own.
+    if (!pairs.ignoreStack && Object.hasOwn(expected, 'stack') && error.stack !== expected.stack) {
+      return `${path}: stack ${JSON.stringify(error.stack)} instead of ${JSON.stringify(expected.stack)}`;
     }
     if ('cause' in error !== 'cause' in expected) {
       return `${path}: cause is ${'cause' in error ? 'present' : 'missing'}`;
@@ -176,8 +194,8 @@ function findObjectDifference(
     }
     // The fields the constructor does not set.
     for (const key of Object.keys(expected)) {
-      // The name is checked above.
-      if (key === 'name') {
+      // These are checked above.
+      if (key === 'name' || key === 'message' || key === 'stack') {
         continue;
       }
       if (!Object.hasOwn(error, key)) {
@@ -204,9 +222,12 @@ function findObjectDifference(
     );
   }
   if (Object.prototype.toString.call(expected).startsWith('[object Temporal.')) {
-    return String(actual) === String(expected)
+    // A Temporal value shows itself as an ISO string.
+    const actualText = (actual as { toString(): string }).toString();
+    const expectedText = (expected as { toString(): string }).toString();
+    return actualText === expectedText
       ? undefined
-      : `${path}: ${String(actual)} instead of ${String(expected)}`;
+      : `${path}: ${actualText} instead of ${expectedText}`;
   }
   if (Symbol.iterator in expected && Object.hasOwn(expected, Symbol.iterator)) {
     if (!Object.hasOwn(actual, Symbol.iterator)) {
@@ -285,6 +306,14 @@ function findDifferenceAt(
 }
 
 /** Describes the first place where `actual` differs from `expected`, if any. */
-export default function findDifference(actual: unknown, expected: unknown): string | undefined {
-  return findDifferenceAt(actual, expected, '$', { decoded: new Map(), original: new Map() });
+export default function findDifference(
+  actual: unknown,
+  expected: unknown,
+  options: { ignoreStack?: boolean } = {},
+): string | undefined {
+  return findDifferenceAt(actual, expected, '$', {
+    ignoreStack: !!options.ignoreStack,
+    decoded: new Map(),
+    original: new Map(),
+  });
 }

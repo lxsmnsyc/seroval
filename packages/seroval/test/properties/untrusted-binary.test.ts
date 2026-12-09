@@ -17,7 +17,7 @@ import {
   SerovalUnsupportedNodeError,
   SerovalUnsupportedTypeError,
 } from '../../src';
-import { FUZZ_PARAMETERS, valueArb } from './arbitraries';
+import { FUZZ_PARAMETERS, isAdoptedValue, valueArb } from './arbitraries';
 import { cutsArb, decode, encode, split } from './binary';
 import { isExpectedError, snapshotPrototypes } from './safety';
 
@@ -42,6 +42,8 @@ const EXPECTED_ERRORS = [
 ];
 
 const DECODE_TIMEOUT = 5000;
+
+const promisedValueArb = valueArb.filter((value) => !isAdoptedValue(value));
 
 type Mutation =
   | { kind: 'set'; at: number; byte: number }
@@ -170,7 +172,9 @@ async function expectSafeDecode(chunks: Uint8Array[]): Promise<void> {
   const reported: unknown[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<'timeout'>((resolve) => {
-    timer = setTimeout(() => resolve('timeout'), DECODE_TIMEOUT);
+    timer = setTimeout(() => {
+      resolve('timeout');
+    }, DECODE_TIMEOUT);
   });
   const outcome = await Promise.race([
     decode(chunks, {
@@ -218,7 +222,8 @@ describe('untrusted binary', () => {
 
   it('mutated serialize output with a promise', async () => {
     await fc.assert(
-      fc.asyncProperty(valueArb, mutationsArb, cutsArb, async (value, mutations, cuts) => {
+      // `resolve` adopts a thenable, so a promise never holds one.
+      fc.asyncProperty(promisedValueArb, mutationsArb, cutsArb, async (value, mutations, cuts) => {
         const bytes = mutate(await encode({ value: Promise.resolve(value) }), mutations);
         await expectSafeDecode(split(bytes, cuts));
       }),

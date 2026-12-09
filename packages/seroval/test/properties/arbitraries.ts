@@ -198,7 +198,7 @@ const ITERABLE_ITEMS = new WeakMap<object, unknown[]>();
 /** An object whose `Symbol.iterator` yields the items, as seroval rebuilds it. */
 export function createIterable(items: unknown[]): object {
   const iterable = {
-    *[Symbol.iterator](): Generator<unknown> {
+    *[Symbol.iterator](): Generator {
       yield* items;
     },
   };
@@ -229,7 +229,17 @@ export interface ErrorTraits {
   extras: [string, unknown][];
   /** Builds the error with a class that seroval does not know. */
   subclass: boolean;
+  /** A stack to set, or `undefined` to remove it. */
+  stack: string | undefined;
+  /** A message that is not a string, which the modes send as a string. */
+  message: { value: unknown } | undefined;
 }
+
+const STACKS = [
+  'Error: x\n    at run (file.js:1:1)\n    at <anonymous>',
+  '',
+  '</script>\n    at \u2028',
+];
 
 const errorTraitsArb: fc.Arbitrary<ErrorTraits> = fc.record({
   name: fc.option(fc.constantFrom('CustomName', '', 'Error', 'TypeError'), { nil: undefined }),
@@ -241,6 +251,22 @@ const errorTraitsArb: fc.Arbitrary<ErrorTraits> = fc.record({
     { maxLength: 2 },
   ),
   subclass: fc.boolean(),
+  stack: fc.option(fc.oneof(fc.string({ maxLength: 40 }), fc.constantFrom(...STACKS)), {
+    nil: undefined,
+  }),
+  message: fc.option(
+    fc.record({
+      value: fc.oneof(
+        fc.integer(),
+        fc.boolean(),
+        fc.constant(null),
+        fc.constant(undefined),
+        fc.array(fc.integer(), { maxLength: 3 }),
+        fc.constant({}),
+      ),
+    }),
+    { nil: undefined },
+  ),
 });
 
 function applyErrorTraits(error: Error, traits: ErrorTraits): Error {
@@ -250,8 +276,15 @@ function applyErrorTraits(error: Error, traits: ErrorTraits): Error {
   for (const [key, value] of traits.extras) {
     (error as unknown as Record<string, unknown>)[key] = value;
   }
-  // The stack depends on where the value was built, so it never survives a round trip.
-  delete error.stack;
+  if (traits.message !== undefined) {
+    error.message = traits.message.value as string;
+  }
+  // The stack depends on where the value was built, so the test sets its own.
+  if (traits.stack === undefined) {
+    delete error.stack;
+  } else {
+    error.stack = traits.stack;
+  }
   return error;
 }
 
@@ -319,10 +352,17 @@ const { tree } = fc.letrec<{ tree: unknown; node: unknown }>((tie) => ({
         fc.option(fc.boolean(), { nil: undefined }),
       )
       .map(createSymbolObject),
-    fc.array(tie('tree'), { maxLength: 4 }).map((errors) => {
+    fc.tuple(fc.array(tie('tree'), { maxLength: 4 }), errorTraitsArb).map(([errors, traits]) => {
       const error = new AggregateError(errors, 'aggregate');
-      delete error.stack;
-      return error;
+      // An aggregate error has its own class, and the name `Error` would
+      // be read back as the class name.
+      const own = {
+        ...traits,
+        subclass: false,
+        name: traits.name === 'Error' ? undefined : traits.name,
+      };
+      ERROR_TRAITS.set(error, own);
+      return applyErrorTraits(error, own);
     }),
   ),
 }));
@@ -456,7 +496,10 @@ function linkContainers(source: unknown, links: [number, number, number][]): unk
     } else if (holder instanceof Map) {
       // The link goes among the entries, so entries follow a cycle.
       const entries = [...holder];
-      entries.splice(place % (entries.length + 1), 0, [`link${index}`, target]);
+      // Some entries hold a container as the key too, so both parts are shared.
+      const entryKey: unknown =
+        place % 3 === 0 ? containers[(from + to) % containers.length] : `link${index}`;
+      entries.splice(place % (entries.length + 1), 0, [entryKey, target]);
       holder.clear();
       for (const [key, value] of entries) {
         holder.set(key, value);

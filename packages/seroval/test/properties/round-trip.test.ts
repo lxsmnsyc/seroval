@@ -34,8 +34,8 @@ function sendJSON<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function expectSame(actual: unknown, expected: unknown): void {
-  const difference = findDifference(actual, expected);
+function expectSame(actual: unknown, expected: unknown, options?: { ignoreStack?: boolean }): void {
+  const difference = findDifference(actual, expected, options);
   if (difference) {
     throw new Error(`the decoded value differs at ${difference}`);
   }
@@ -180,11 +180,20 @@ function combine(features: number[]): number {
 const syntaxFeaturesArb = fc.subarray(SYNTAX_FEATURES).map(combine);
 const anyFeaturesArb = fc.subarray(FEATURES).map(combine);
 
+// Without the feature, the stack of an error is not sent.
+function noStack(disabledFeatures: number): { ignoreStack: boolean } {
+  return { ignoreStack: !!(disabledFeatures & Feature.ErrorPrototypeStack) };
+}
+
 describe('disabled features', () => {
   it('serialize', () => {
     fc.assert(
       fc.property(valueArb, syntaxFeaturesArb, (value, disabledFeatures) => {
-        expectSame(deserialize(serialize(value, { disabledFeatures })), value);
+        expectSame(
+          deserialize(serialize(value, { disabledFeatures })),
+          value,
+          noStack(disabledFeatures),
+        );
       }),
       FUZZ_PARAMETERS,
     );
@@ -194,8 +203,8 @@ describe('disabled features', () => {
     fc.assert(
       fc.property(valueArb, syntaxFeaturesArb, (value, disabledFeatures) => {
         const json = sendJSON(toJSON(value, { disabledFeatures }));
-        expectSame(fromJSON(json), value);
-        expectSame(deserialize(compileJSON(json, { disabledFeatures })), value);
+        expectSame(fromJSON(json), value, noStack(disabledFeatures));
+        expectSame(deserialize(compileJSON(json)), value, noStack(disabledFeatures));
       }),
       FUZZ_PARAMETERS,
     );
@@ -204,7 +213,11 @@ describe('disabled features', () => {
   it('crossSerialize', () => {
     fc.assert(
       fc.property(valueArb, syntaxFeaturesArb, (value, disabledFeatures) => {
-        expectSame(evaluateCross(crossSerialize(value, { disabledFeatures })), value);
+        expectSame(
+          evaluateCross(crossSerialize(value, { disabledFeatures })),
+          value,
+          noStack(disabledFeatures),
+        );
       }),
       FUZZ_PARAMETERS,
     );

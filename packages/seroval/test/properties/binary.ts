@@ -8,7 +8,9 @@ const SETTLE_TIMEOUT = 15_000;
 export async function settleWithin<T>(promise: Promise<T>, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${label} did not settle`)), SETTLE_TIMEOUT);
+    timer = setTimeout(() => {
+      reject(new Error(`${label} did not settle`));
+    }, SETTLE_TIMEOUT);
   });
   try {
     return await Promise.race([promise, timeout]);
@@ -76,15 +78,16 @@ export function split(bytes: Uint8Array, cuts: number[]): Uint8Array[] {
 }
 
 /** Decodes the chunks, then reports the end of the stream on every later read. */
-export function decode<T>(
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- The caller says what the payload holds.
+export async function decode<T>(
   chunks: Uint8Array[],
   options: Omit<binary.DeserializeOptions, 'read'>,
 ): Promise<{ value: T }> {
   let index = 0;
-  return binary.deserialize<T>({
+  return await binary.deserialize<T>({
     ...options,
-    read() {
-      return Promise.resolve(index < chunks.length ? chunks[index++] : undefined);
+    async read() {
+      return await Promise.resolve(index < chunks.length ? chunks[index++] : undefined);
     },
   });
 }
