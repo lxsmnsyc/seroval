@@ -567,10 +567,15 @@ async function walkSubtree(
     }
   }
   // Every container reached was settled, and a settled container takes no
-  // more children, so each id walked heads a finished subtree.
+  // more children, so each id walked heads a finished subtree. An id that is
+  // not declared yet proves nothing: a failed assignment can name it, and a
+  // later node can still declare it as an open container.
   if (!skipped) {
+    const types = ctx.refs.types;
     for (const walked of queue) {
-      complete.add(walked);
+      if (types.has(walked)) {
+        complete.add(walked);
+      }
     }
   }
 }
@@ -1346,8 +1351,10 @@ async function deserializePromiseFulfillInner(
   await awaitSubtree(ctx, value);
   // Reject thenables before any `then` method can run. The check runs after
   // the wait, with no await before the resolver call: a later chunk can
-  // assign `then` to the value while the subtree builds.
-  if (isThenable(resolvingValue)) {
+  // assign `then` to the value while the subtree builds. The value must also
+  // be closed, so no later chunk can make it a thenable for the consumer.
+  const entry = ctx.refs.pendingResolvers.get(value);
+  if ((entry && !entry.settled) || isThenable(resolvingValue)) {
     throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.PromiseSuccess);
   }
   ctx.settlingPromises.delete(resolver);

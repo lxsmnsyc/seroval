@@ -60,6 +60,8 @@ Many platform constructors validate their own input. `new URL(...)`, `new Header
 
 `deserialize` must not return a function, or an object whose methods do the real work. A function built from untrusted input is something an attacker can make seroval, or your code, call at a time and with arguments they choose. seroval itself calls methods such as `then` and `on` on decoded values.
 
+For the same reason, never return the decoded payload, or an object taken from it, as is. A payload can hold a function registered with `createReference`, such as under a `then` key, and seroval adopts a returned thenable. Build a new value from the fields you checked.
+
 If your type needs a function at runtime, keep the function inside your plugin's module, and never return it from `deserialize`. A helper plugin that exists only to produce code for the JavaScript output should throw when decoded:
 
 ```js

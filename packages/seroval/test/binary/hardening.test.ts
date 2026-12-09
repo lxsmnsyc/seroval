@@ -874,4 +874,51 @@ describe('binary decoder promise settlement', () => {
     expect(await settled).toBeInstanceOf(SerovalMalformedBinaryTypeError);
     expect(referenceCalls).toHaveLength(0);
   });
+  it('waits for a container declared after a failed assignment named it', async () => {
+    referenceCalls.length = 0;
+    const session = binary.createDeserializer({ onError() {} });
+    // The first payload names id 99 in an assignment that fails, and keeps
+    // object 50 open so later waits cannot return early.
+    const first = session.open({ onError() {} });
+    first.result.catch(() => {});
+    expect(() => {
+      first.push(
+        node(preamble(), objectNode(50), objectNode(1), stringNode(2, 'k'), objectAssign(1, 2, 99)),
+      );
+    }).toThrow();
+    // Walking object 1 reaches id 99 before it exists.
+    const second = session.open({ onError() {} });
+    second.result.catch(() => {});
+    second.push(node(preamble(), pending(1, 1), promiseNode(10), promiseSuccess(10, 1), root(10)));
+    await waitTurn();
+    // Id 99 is now an open object that settles a promise.
+    const third = session.open<Promise<unknown>>({ onError() {} });
+    third.push(node(preamble(), objectNode(99), promiseNode(11), promiseSuccess(11, 99), root(11)));
+    const { value } = await third.result;
+    const settled = (async () => {
+      try {
+        // An async function adopts what it returns, like a consumer would.
+        return await (async () => await value)();
+      } catch (error) {
+        return error;
+      }
+    })();
+    await waitTurn();
+    try {
+      third.push(
+        node(
+          stringNode(20, 'then'),
+          stringNode(21, 'hardening:late-then'),
+          referenceNode(22, 21),
+          objectAssign(99, 20, 22),
+          pending(99, 1),
+        ),
+      );
+    } catch {
+      // The payload may already be aborted.
+    }
+    expect(await settled).toBeInstanceOf(SerovalMalformedBinaryTypeError);
+    expect(referenceCalls).toHaveLength(0);
+  });
+
 });
