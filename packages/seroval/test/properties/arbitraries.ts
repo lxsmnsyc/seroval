@@ -47,12 +47,28 @@ const stringArb = fc.oneof(
 );
 
 // Keys that look like numbers but are not canonical array indexes.
-const NUMERIC_KEYS = ['Infinity', '-Infinity', '0x1', '01', '1.5', '1e21', '-1', '4294967296'];
+const NUMERIC_KEYS = [
+  'Infinity',
+  '-Infinity',
+  '0x1',
+  '01',
+  '1.5',
+  '1e21',
+  '-1',
+  '4294967296',
+  // A digit may start a number, never an identifier.
+  '1a',
+  '0x',
+  '9_',
+  '2$',
+];
 
 const keyArb = fc.oneof(
   { weight: 3, arbitrary: fc.string({ maxLength: 8 }) },
   { weight: 1, arbitrary: fc.constantFrom(...TRICKY_KEYS) },
-  { weight: 1, arbitrary: fc.constantFrom(...NUMERIC_KEYS) },
+  // An own `__proto__` field is a data property, not the prototype setter.
+  { weight: 1, arbitrary: fc.constant('__proto__') },
+  { weight: 2, arbitrary: fc.constantFrom(...NUMERIC_KEYS) },
   { weight: 1, arbitrary: fc.nat({ max: 2 ** 32 }).map(String) },
 );
 
@@ -245,7 +261,7 @@ const errorTraitsArb: fc.Arbitrary<ErrorTraits> = fc.record({
   name: fc.option(fc.constantFrom('CustomName', '', 'Error', 'TypeError'), { nil: undefined }),
   extras: fc.array(
     fc.tuple(
-      fc.constantFrom('code', 'status', 'detail', 'then'),
+      fc.constantFrom('code', 'status', 'detail', 'then', '__proto__', '__proto__'),
       fc.oneof(stringArb, fc.integer(), fc.boolean(), fc.constant(null)),
     ),
     { maxLength: 2 },
@@ -274,7 +290,13 @@ function applyErrorTraits(error: Error, traits: ErrorTraits): Error {
     error.name = traits.name;
   }
   for (const [key, value] of traits.extras) {
-    (error as unknown as Record<string, unknown>)[key] = value;
+    // A plain assignment to `__proto__` would set the prototype.
+    Object.defineProperty(error, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   }
   if (traits.message !== undefined) {
     error.message = traits.message.value as string;
@@ -519,7 +541,9 @@ function linkContainers(source: unknown, links: [number, number, number][]): unk
         entries.push([key, record[key]]);
         Reflect.deleteProperty(record, key);
       }
-      entries.splice(place % (entries.length + 1), 0, [`link${index}`, target]);
+      // Some links take the key `__proto__`, so a cycle goes through it.
+      const linkKey = place % 5 === 0 ? '__proto__' : `link${index}`;
+      entries.splice(place % (entries.length + 1), 0, [linkKey, target]);
       for (const [key, value] of entries) {
         Object.defineProperty(record, key, {
           value,
@@ -603,4 +627,28 @@ export function isAdoptedValue(value: unknown): boolean {
     'then' in value &&
     typeof value.then === 'function'
   );
+}
+
+/**
+ * A Map with an entry that refers to the Map itself, followed by an entry whose
+ * key and value are both shared with the root. Those two parts are created
+ * before the entries that come after the cycle. A fixed example, so every run
+ * covers that path whatever the seed.
+ */
+export function createSharedEntryMap(): unknown[] {
+  const key = { key: 1 };
+  const value = { value: 1 };
+  const map = new Map<unknown, unknown>();
+  map.set('self', map);
+  map.set(key, value);
+  map.set('after', 1);
+  // A second entry that needs the placeholder again.
+  const other = { other: 1 };
+  const another = { another: 1 };
+  map.set(other, another);
+  const item = { item: 1 };
+  const set = new Set<unknown>();
+  set.add(set);
+  set.add(item);
+  return [map, set, key, value, item, other, another];
 }

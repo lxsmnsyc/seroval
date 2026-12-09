@@ -16,9 +16,11 @@ import {
   toJSON,
   toJSONAsync,
 } from '../../src';
-import { FUZZ_PARAMETERS, isAdoptedValue, valueArb } from './arbitraries';
+import { FUZZ_PARAMETERS, createSharedEntryMap, isAdoptedValue, valueArb } from './arbitraries';
 
 import findDifference from './compare';
+
+const SHARED_ENTRY_PARAMETERS = { ...FUZZ_PARAMETERS, examples: [[createSharedEntryMap()]] };
 
 const promisedValueArb = valueArb.filter((value) => !isAdoptedValue(value));
 
@@ -54,7 +56,7 @@ describe('round trip', () => {
         expectScriptSafe(output);
         expectSame(deserialize(output), value);
       }),
-      FUZZ_PARAMETERS,
+      SHARED_ENTRY_PARAMETERS,
     );
   });
 
@@ -85,7 +87,7 @@ describe('round trip', () => {
         expectScriptSafe(output);
         expectSame(evaluateCross(output), value);
       }),
-      FUZZ_PARAMETERS,
+      SHARED_ENTRY_PARAMETERS,
     );
   });
 

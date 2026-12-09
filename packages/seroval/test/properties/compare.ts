@@ -6,8 +6,9 @@ import { REFERENCES, SYMBOL_KEYS } from './arbitraries';
 // that shared references and cycles come back with the same shape.
 
 // What this comparison leaves out on purpose:
-// - Extra own keys on a Date, RegExp, typed array, boxed primitive, Map or Set.
-//   The generators never add them, and seroval does not promise to keep them.
+// - Extra own keys on a Date, RegExp, typed array, boxed primitive, Map or Set
+//   (extra keys on Map and Set included). The generators never add them, and
+//   seroval does not promise to keep them.
 // - `RegExp.lastIndex`. It is state of a run, not part of the value.
 // - Non-enumerable keys, other than the ones it names: `message`, `cause`,
 //   `errors` and the symbol keys. Seroval sends only what it knows.

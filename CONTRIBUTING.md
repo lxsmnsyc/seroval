@@ -66,7 +66,9 @@ These environment variables control a run:
 - `FUZZ_SEED` and `FUZZ_PATH`: replay the failure that fast-check printed.
 - `FUZZ_STRICT_ERRORS=1`: also require the decoders to throw seroval's own errors, which finds input they do not validate yet.
 
-Turn a failure into a property or a regular test in `test/` before fixing it.
+CI uses a new random seed on every run, so a property can fail on a change that did not cause it. A failing property prints its seed and path. Replay it with `FUZZ_SEED=<seed> FUZZ_PATH=<path> npx vitest run test/properties`. Such a failure is a real bug in seroval or in the generator, not a flake: do not rerun until it passes. Report it, or fix it with a property or a regular test in `test/` that fails first.
+
+`packages/seroval/vitest.config.ts` sets a 30 second timeout per test, because a property makes hundreds of runs. One run that never settles fails after 30 seconds and prints its seed.
 
 ## Linting and formatting
 

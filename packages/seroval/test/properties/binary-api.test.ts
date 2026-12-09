@@ -149,6 +149,55 @@ describe('binary session', () => {
   });
 });
 
+class Late {
+  readonly late = true;
+}
+
+// A value whose plugin fails after the payload was aborted.
+const LatePlugin = createPlugin<Late, { s: SerovalNode }, Record<string, never>>({
+  tag: 'properties-late',
+  test: (value) => value instanceof Late,
+  parse: {
+    sync: (_value, ctx) => ({ s: ctx.parse(0) }),
+    async: async (_value, ctx) => ({ s: await ctx.parse(0) }),
+    stream: (_value, ctx) => ({ s: ctx.parse(0) }),
+  },
+  serialize: () => '0',
+  deserialize: () => new Late(),
+  binary: {
+    serialize: () => ({}),
+    deserialize: async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 5);
+      });
+      throw new Error('late failure');
+    },
+  },
+});
+
+describe('binary session with a late failure', () => {
+  it('does not report an error after the payload was aborted', async () => {
+    unhandled = [];
+    const reported: unknown[] = [];
+    const bytes = await encode({ promise: Promise.resolve(new Late()) }, { plugins: [LatePlugin] });
+    const session = binary.createDeserializer({
+      plugins: [LatePlugin],
+      onError(error) {
+        reported.push(error);
+      },
+    });
+    const payload = session.open<unknown>();
+    payload.push(bytes);
+    // The plugin is still decoding when the payload stops.
+    payload.abort(new Error('stopped'));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    expect(reported).toHaveLength(0);
+    await expectNoUnhandled();
+  });
+});
+
 describe('binary deserialize', () => {
   it('rejects with the reason of a signal that is already aborted', async () => {
     unhandled = [];
