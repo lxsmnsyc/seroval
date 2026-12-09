@@ -178,35 +178,36 @@ function streamListener(
   id: number,
   subscription?: SynchronousSubscription,
 ): LiveStreamSink<unknown> & StreamListener<unknown> {
+  function handleEvent(
+    type: StreamEventType,
+    terminal: boolean,
+    value: unknown,
+    accept?: () => void,
+  ): unknown {
+    let failure: unknown = NIL;
+    if (ctx.state.alive) {
+      failure = parseEvent(ctx, depth, value, createStreamEventNode.bind(null, type, id), accept);
+    }
+    // A replay stream has no completion callback, so its terminal event
+    // ends the pending slot here; a live stream reports through `done`.
+    if (terminal && !accept) {
+      popPendingState(ctx);
+    }
+    return failure;
+  }
   const handle =
     (type: StreamEventType, terminal: boolean) =>
     (value: unknown, accept?: () => void): unknown => {
-      let failure: unknown = NIL;
-      if (ctx.state.alive) {
-        try {
-          failure = parseEvent(
-            ctx,
-            depth,
-            value,
-            createStreamEventNode.bind(null, type, id),
-            accept,
-          );
-        } catch (error) {
-          // on() can replay synchronously before it returns the unsubscribe.
-          // Defer reporting exceptions until that cleanup can be registered.
-          if (!subscription?.active) {
-            throw error;
-          }
-          subscription.failure ??= { value: error };
-          failure = error;
-        }
+      if (subscription?.active) {
+        // A replay runs inside the parse of the value that holds the stream.
+        // Parsing its events now would give them the ids of values the parent
+        // shares with them, and the parent record is written first.
+        ctx.state.deferred.push(() => {
+          handleEvent(type, terminal, value, accept);
+        });
+        return NIL;
       }
-      // A replay stream has no completion callback, so its terminal event
-      // ends the pending slot here; a live stream reports through `done`.
-      if (terminal && !accept) {
-        popPendingState(ctx);
-      }
-      return failure;
+      return handleEvent(type, terminal, value, accept);
     };
   return {
     next: handle(SerovalNodeType.StreamNext, false),
@@ -395,6 +396,7 @@ function createStreamParserState(options: StreamParserContextOptions): StreamPar
     head: 0,
     writing: false,
     inFlight: NIL,
+    deferred: [],
     reason: NIL,
     starting: false,
     onParse: options.onParse,
@@ -434,6 +436,20 @@ function popPendingState(ctx: StreamParserContext): void {
 }
 
 /**
+ * Parses the replayed events that were held back while their parent value was
+ * parsed. An event can hold another replay stream, so the list is read again
+ * until it is empty.
+ */
+function flushDeferred(ctx: StreamParserContext): void {
+  const state = ctx.state;
+  while (state.alive && state.deferred.length > 0) {
+    const run = state.deferred.shift()!;
+    run();
+  }
+  state.deferred.length = 0;
+}
+
+/**
  * Parses a value that arrived after the root. Its record is queued before
  * parsing starts so that records discovered inside it follow it, and it is
  * dropped again if parsing fails. Returns the parse error after reporting
@@ -462,8 +478,10 @@ function parseEvent(
     }
   }
   if (failure) {
+    state.deferred.length = 0;
     stopStreamParse(ctx, 1, failure.value);
   } else {
+    flushDeferred(ctx);
     drainOutput(ctx);
   }
   return failure?.value;
@@ -606,6 +624,7 @@ export function startStreamParse(ctx: StreamParserContext, current: unknown): vo
     if (failure) {
       // Nothing was emitted, so no id from this parse may stay.
       rollbackRefs(refs, size);
+      state.deferred.length = 0;
       if (state.alive) {
         stopStreamParse(ctx, 1, failure.value);
       } else {
@@ -614,6 +633,7 @@ export function startStreamParse(ctx: StreamParserContext, current: unknown): vo
     } else if (parsed && state.alive) {
       // Events replayed during the parse are already queued. The root goes first.
       state.queue.unshift({ node: parsed, initial: true, accept: NIL, refs: size });
+      flushDeferred(ctx);
       drainOutput(ctx);
     }
   } finally {
