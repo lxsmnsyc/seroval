@@ -18,9 +18,12 @@ import {
   fromCrossJSON,
   fromJSON,
   toCrossJSON,
+  toCrossJSONStream,
   toJSON,
 } from '../../src';
 import { FUZZ_PARAMETERS, valueArb } from './arbitraries';
+import { asyncRootArb, buildAsyncValue } from './async-values';
+import { settleWithin } from './binary';
 import { isExpectedError, snapshotPrototypes } from './safety';
 
 // `fromJSON` and `fromCrossJSON` must withstand untrusted input. See
@@ -163,6 +166,66 @@ describe('untrusted JSON', () => {
     fc.assert(
       fc.property(fc.jsonValue(), (json) => {
         expectSafeDecode(() => fromJSON(json as unknown as SerovalJSON));
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+});
+
+// The nodes that `toCrossJSONStream` emits, as a page would receive them.
+async function collectStreamNodes(value: unknown): Promise<SerovalNode[]> {
+  const nodes: SerovalNode[] = [];
+  await settleWithin(
+    new Promise<void>((resolve, reject) => {
+      toCrossJSONStream(value, {
+        onParse(node) {
+          nodes.push(JSON.parse(JSON.stringify(node)) as SerovalNode);
+        },
+        onDone: resolve,
+        onError: reject,
+      });
+    }),
+    'toCrossJSONStream',
+  );
+  return nodes;
+}
+
+// Decodes the nodes in order. The promises that come out may reject, as the
+// payload says they do, so they are marked handled.
+function decodeStreamNodes(nodes: SerovalNode[]): void {
+  const refs = new Map<number, unknown>();
+  try {
+    for (const node of nodes) {
+      expectSafeDecode(() => fromCrossJSON(node, { refs }));
+    }
+  } finally {
+    for (const value of refs.values()) {
+      if (value instanceof Promise) {
+        value.catch(() => undefined);
+      }
+    }
+  }
+}
+
+describe('untrusted JSON streams', () => {
+  it('fromCrossJSON with mutated promise and stream nodes', async () => {
+    await fc.assert(
+      fc.asyncProperty(asyncRootArb, mutationsArb, async (root, mutations) => {
+        const nodes = await collectStreamNodes(buildAsyncValue(root));
+        mutate(nodes, mutations);
+        decodeStreamNodes(nodes);
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+
+  it('fromCrossJSON with events that miss the node that declares them', async () => {
+    await fc.assert(
+      fc.asyncProperty(asyncRootArb, fc.nat(), async (root, skip) => {
+        const nodes = await collectStreamNodes(buildAsyncValue(root));
+        // Dropping nodes leaves events that name a stream or promise that was never declared.
+        nodes.splice(skip % nodes.length, 1 + (skip % 2));
+        decodeStreamNodes(nodes);
       }),
       FUZZ_PARAMETERS,
     );

@@ -1,5 +1,5 @@
 // oxlint-disable no-unsafe-type-assertion -- Each branch has checked the original's type.
-import { REFERENCES } from './arbitraries';
+import { REFERENCES, SYMBOL_KEYS } from './arbitraries';
 // A structural comparison for round trips. Vitest's `toStrictEqual` reads
 // `value.constructor`, which an own `constructor` key replaces, and treats
 // Error fields differently from how seroval rebuilds them. This one also checks
@@ -9,6 +9,33 @@ interface Pairs {
   // Original object to decoded object, and back.
   decoded: Map<object, object>;
   original: Map<object, object>;
+}
+
+const ERROR_BASES: ErrorConstructor[] = [
+  EvalError,
+  RangeError,
+  ReferenceError,
+  SyntaxError,
+  TypeError,
+  URIError,
+  AggregateError as unknown as ErrorConstructor,
+];
+
+function getBaseConstructor(error: Error): ErrorConstructor {
+  for (const base of ERROR_BASES) {
+    if (error instanceof base) {
+      return base;
+    }
+  }
+  return Error;
+}
+
+function getBasePrototype(error: Error): object {
+  return getBaseConstructor(error).prototype;
+}
+
+function getBaseName(error: Error): string {
+  return getBaseConstructor(error).name;
 }
 
 function compareBytes(actual: ArrayBufferLike, expected: ArrayBufferLike): boolean {
@@ -47,6 +74,23 @@ function findKeyDifference(
     );
     if (difference) {
       return difference;
+    }
+  }
+  // Symbol keys are never in `Object.keys`.
+  for (const symbol of SYMBOL_KEYS) {
+    if (Object.hasOwn(actual, symbol) !== Object.hasOwn(expected, symbol)) {
+      return `${path}[${String(symbol)}]: present on only one side`;
+    }
+    if (Object.hasOwn(expected, symbol)) {
+      const difference = findDifferenceAt(
+        (actual as Record<symbol, unknown>)[symbol],
+        (expected as Record<symbol, unknown>)[symbol],
+        `${path}[${String(symbol)}]`,
+        pairs,
+      );
+      if (difference) {
+        return difference;
+      }
     }
   }
   return undefined;
@@ -128,6 +172,13 @@ function findObjectDifference(
   }
   if (expected instanceof Error) {
     const error = actual as Error;
+    // A class that seroval does not know comes back as its built-in base, and
+    // the name is the one the error shows.
+    const name =
+      expected.name === getBaseName(expected) ? expected.constructor.name : expected.name;
+    if (error.name !== name) {
+      return `${path}: name ${JSON.stringify(error.name)} instead of ${JSON.stringify(name)}`;
+    }
     if (error.message !== expected.message) {
       return `${path}: message ${JSON.stringify(error.message)} instead of ${JSON.stringify(expected.message)}`;
     }
@@ -135,8 +186,30 @@ function findObjectDifference(
       return `${path}: cause is ${'cause' in error ? 'present' : 'missing'}`;
     }
     const difference = findDifferenceAt(error.cause, expected.cause, `${path}.cause`, pairs);
-    if (difference || !(expected instanceof AggregateError)) {
+    if (difference) {
       return difference;
+    }
+    // The fields the constructor does not set.
+    for (const key of Object.keys(expected)) {
+      // The name is checked above.
+      if (key === 'name') {
+        continue;
+      }
+      if (!Object.hasOwn(error, key)) {
+        return `${path}: missing field ${JSON.stringify(key)}`;
+      }
+      const fieldDifference = findDifferenceAt(
+        (error as unknown as Record<string, unknown>)[key],
+        (expected as unknown as Record<string, unknown>)[key],
+        `${path}[${JSON.stringify(key)}]`,
+        pairs,
+      );
+      if (fieldDifference) {
+        return fieldDifference;
+      }
+    }
+    if (!(expected instanceof AggregateError)) {
+      return undefined;
     }
     return findDifferenceAt(
       (error as AggregateError).errors,
@@ -205,7 +278,9 @@ function findDifferenceAt(
   }
   pairs.decoded.set(expected, actual);
   pairs.original.set(actual, expected);
-  if (Object.getPrototypeOf(actual) !== Object.getPrototypeOf(expected)) {
+  const prototype: unknown =
+    expected instanceof Error ? getBasePrototype(expected) : Object.getPrototypeOf(expected);
+  if (Object.getPrototypeOf(actual) !== prototype) {
     return `${path}: different prototype`;
   }
   if (

@@ -46,9 +46,13 @@ const stringArb = fc.oneof(
   { weight: 1, arbitrary: fc.string({ unit: 'grapheme', minLength: 64, maxLength: 128 }) },
 );
 
+// Keys that look like numbers but are not canonical array indexes.
+const NUMERIC_KEYS = ['Infinity', '-Infinity', '0x1', '01', '1.5', '1e21', '-1', '4294967296'];
+
 const keyArb = fc.oneof(
   { weight: 3, arbitrary: fc.string({ maxLength: 8 }) },
   { weight: 1, arbitrary: fc.constantFrom(...TRICKY_KEYS) },
+  { weight: 1, arbitrary: fc.constantFrom(...NUMERIC_KEYS) },
   { weight: 1, arbitrary: fc.nat({ max: 2 ** 32 }).map(String) },
 );
 
@@ -58,6 +62,7 @@ const primitiveArb = fc.oneof(
   fc.integer(),
   fc.constantFrom(0, -0, NaN, Infinity, -Infinity, 2 ** 53, Number.MIN_VALUE),
   fc.bigInt(),
+  fc.constantFrom(0n, 1n, -1n, 255n, 256n, -(2n ** 64n)),
   fc.boolean(),
   fc.constant(null),
   fc.constant(undefined),
@@ -79,7 +84,7 @@ const regexpArb = fc
     }
   });
 
-const binaryArb = fc.oneof(
+export const binaryArb = fc.oneof(
   fc.uint8Array({ maxLength: 16 }),
   fc.uint8ClampedArray({ maxLength: 16 }),
   fc.int8Array({ maxLength: 16 }),
@@ -201,6 +206,9 @@ export function createIterable(items: unknown[]): object {
   return iterable;
 }
 
+/** The symbol keys that seroval keeps on a plain object. */
+export const SYMBOL_KEYS = [Symbol.toStringTag, Symbol.isConcatSpreadable];
+
 function createNullPrototypeObject(entries: Record<string, unknown>): Record<string, unknown> {
   const result = Object.create(null) as Record<string, unknown>;
   for (const key of Object.keys(entries)) {
@@ -209,11 +217,77 @@ function createNullPrototypeObject(entries: Record<string, unknown>): Record<str
   return result;
 }
 
-function createError([index, message, cause]: [number, string, unknown]): Error {
-  const error = new ERROR_CONSTRUCTORS[index](message, cause === undefined ? undefined : { cause });
+// Error classes that seroval does not know. A decoded error is a built-in one
+// that carries the class name.
+class CustomError extends Error {}
+class CustomTypeError extends TypeError {}
+
+export interface ErrorTraits {
+  /** An own `name` that replaces the inherited one. */
+  name: string | undefined;
+  /** Own fields that the constructor does not set. */
+  extras: [string, unknown][];
+  /** Builds the error with a class that seroval does not know. */
+  subclass: boolean;
+}
+
+const errorTraitsArb: fc.Arbitrary<ErrorTraits> = fc.record({
+  name: fc.option(fc.constantFrom('CustomName', '', 'Error', 'TypeError'), { nil: undefined }),
+  extras: fc.array(
+    fc.tuple(
+      fc.constantFrom('code', 'status', 'detail', 'then'),
+      fc.oneof(stringArb, fc.integer(), fc.boolean(), fc.constant(null)),
+    ),
+    { maxLength: 2 },
+  ),
+  subclass: fc.boolean(),
+});
+
+function applyErrorTraits(error: Error, traits: ErrorTraits): Error {
+  if (traits.name !== undefined) {
+    error.name = traits.name;
+  }
+  for (const [key, value] of traits.extras) {
+    (error as unknown as Record<string, unknown>)[key] = value;
+  }
   // The stack depends on where the value was built, so it never survives a round trip.
   delete error.stack;
   return error;
+}
+
+const ERROR_TRAITS = new WeakMap<Error, ErrorTraits>();
+
+function createError([index, message, cause, traits]: [
+  number,
+  string,
+  unknown,
+  ErrorTraits,
+]): Error {
+  const options = cause === undefined ? undefined : { cause };
+  let error: Error;
+  if (traits.subclass) {
+    error = index === 0 ? new CustomError(message, options) : new CustomTypeError(message, options);
+  } else {
+    error = new ERROR_CONSTRUCTORS[index](message, options);
+  }
+  ERROR_TRAITS.set(error, traits);
+  return applyErrorTraits(error, traits);
+}
+
+// An object with the symbol keys that seroval keeps.
+function createSymbolObject([entries, tag, spreadable]: [
+  Record<string, unknown>,
+  string | undefined,
+  boolean | undefined,
+]): Record<string, unknown> {
+  const result = { ...entries };
+  if (tag !== undefined) {
+    (result as Record<symbol, unknown>)[Symbol.toStringTag] = tag;
+  }
+  if (spreadable !== undefined) {
+    (result as Record<symbol, unknown>)[Symbol.isConcatSpreadable] = spreadable;
+  }
+  return result;
 }
 
 const { tree } = fc.letrec<{ tree: unknown; node: unknown }>((tie) => ({
@@ -235,8 +309,16 @@ const { tree } = fc.letrec<{ tree: unknown; node: unknown }>((tie) => ({
         fc.nat({ max: ERROR_CONSTRUCTORS.length - 1 }),
         fc.string({ maxLength: 16 }),
         tie('tree'),
+        errorTraitsArb,
       )
       .map(createError),
+    fc
+      .tuple(
+        fc.dictionary(keyArb, tie('tree'), { maxKeys: 4, noNullPrototype: true }),
+        fc.option(stringArb, { nil: undefined }),
+        fc.option(fc.boolean(), { nil: undefined }),
+      )
+      .map(createSymbolObject),
     fc.array(tie('tree'), { maxLength: 4 }).map((errors) => {
       const error = new AggregateError(errors, 'aggregate');
       delete error.stack;
@@ -285,6 +367,11 @@ function copyError(error: Error): Error {
           error.message,
           'cause' in error ? { cause: copyValue(error.cause) } : undefined,
         );
+  const traits = ERROR_TRAITS.get(error);
+  if (traits) {
+    ERROR_TRAITS.set(copy, traits);
+    return applyErrorTraits(copy, traits);
+  }
   delete copy.stack;
   return copy;
 }
@@ -337,6 +424,13 @@ function copyValue(value: unknown): unknown {
         enumerable: true,
         configurable: true,
       });
+    }
+    for (const symbol of SYMBOL_KEYS) {
+      if (Object.hasOwn(value, symbol)) {
+        (copy as Record<symbol, unknown>)[symbol] = copyValue(
+          (value as Record<symbol, unknown>)[symbol],
+        );
+      }
     }
     return copy;
   }

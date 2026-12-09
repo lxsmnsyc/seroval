@@ -18,11 +18,15 @@ export async function settleWithin<T>(promise: Promise<T>, label: string): Promi
 }
 
 /** Serializes a value and joins the chunks into one byte array. */
-export async function encode(value: unknown): Promise<Uint8Array> {
+export async function encode(
+  value: unknown,
+  options?: Partial<binary.SerializeOptions>,
+): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   const done = new Promise<void>((resolve, reject) => {
     binary.serialize(value, {
       refs: new Map(),
+      ...options,
       onSerialize(bytes) {
         chunks.push(bytes.slice());
       },

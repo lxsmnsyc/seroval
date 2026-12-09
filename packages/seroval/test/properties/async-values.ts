@@ -280,8 +280,20 @@ class Checker {
           return `${path}: not an async iterable`;
         }
         const items: unknown[] = [];
-        for await (const value of actual as AsyncIterable<unknown>) {
-          items.push(value);
+        const iterator = (actual as AsyncIterable<unknown>)[Symbol.asyncIterator]();
+        // An iterator that is itself iterable hands back itself.
+        if (Symbol.asyncIterator in iterator) {
+          const again = (iterator as AsyncIterable<unknown>)[Symbol.asyncIterator]();
+          if (again !== iterator) {
+            return `${path}: the iterator does not return itself`;
+          }
+        }
+        for (;;) {
+          const step = await iterator.next();
+          if (step.done) {
+            break;
+          }
+          items.push(step.value);
         }
         return await this.checkItems(items, spec.items, path);
       }
