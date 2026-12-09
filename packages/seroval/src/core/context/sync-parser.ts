@@ -149,6 +149,9 @@ export interface StreamParserState {
   // An output callback returned a promise that has not settled yet.
   writing: boolean;
   inFlight: OutputRecord | undefined;
+  // Events a replay stream delivered while its parent value was still being
+  // parsed. They parse once that parent has its record queued.
+  deferred: (() => void)[];
   // Why the parse stopped early, handed to live stream sources on cleanup.
   reason: unknown;
   // The first synchronous step is running, so a failure can still reach the
