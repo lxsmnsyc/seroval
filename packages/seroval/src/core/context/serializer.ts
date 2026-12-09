@@ -995,13 +995,19 @@ function serializeView(
   } else {
     construct = TYPED_ARRAY_CONSTRUCTOR_STRING[node.s];
   }
-  return 'new ' + construct + '(' + serialize(ctx, node.f) + ',' +
+  return (
+    'new ' +
+    construct +
+    '(' +
+    serialize(ctx, node.f) +
+    ',' +
     // oxlint-disable-next-line no-unnecessary-type-conversion -- `compileJSON` nodes can hold any value here.
     +node.b +
     ',' +
     // oxlint-disable-next-line no-unnecessary-type-conversion -- Same as above.
     +node.l +
-    ')';
+    ')'
+  );
 }
 
 function serializeAggregateError(ctx: SerializerContext, node: SerovalAggregateErrorNode): string {
