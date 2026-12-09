@@ -60,6 +60,7 @@ import type {
 import { getErrorOptions } from '../utils/error';
 import promiseToResult from '../utils/promise-to-result';
 import { readArrayBufferView } from '../utils/typed-array';
+import orderNodes from './order-nodes';
 import type { BaseParserContext, BaseParserContextOptions } from './parser';
 import {
   ObjectKind,
@@ -75,7 +76,6 @@ import {
   getObjectPlugins,
   getReferenceNode,
   getTemporalType,
-  markParserRef,
   parseAsyncIteratorFactory,
   parseIteratorFactory,
   parseMapSentinel,
@@ -90,11 +90,21 @@ export type AsyncParserContextOptions = BaseParserContextOptions;
 
 export interface AsyncParserContext {
   base: BaseParserContext;
+  // Set when a stream event arrives while another event is still being parsed.
+  // The two parses can then hand a shared value's definition to the later
+  // event, so the finished tree may need `orderNodes`. It does only if some
+  // value is shared (`base.sharedRefs`).
+  overlapped: boolean;
+  // The nodes plugins got back from their `parse` calls. `orderNodes` finds
+  // them by identity in a plugin payload.
+  pluginNodes: WeakSet<object>;
 }
 
 export function createAsyncParserContext(options: AsyncParserContextOptions): AsyncParserContext {
   return {
     base: createBaseParserContext(options),
+    overlapped: false,
+    pluginNodes: new WeakSet(),
   };
 }
 
@@ -377,6 +387,21 @@ async function parseSet(
   return createSetNode(id, items);
 }
 
+/**
+ * Keeps the node a plugin gets back from its context, without delaying the
+ * promise the plugin awaits.
+ */
+// oxlint-disable-next-line promise-function-async -- An async function would delay the promise.
+function recordParsedNode(
+  nodes: WeakSet<object>,
+  result: Promise<SerovalNode>,
+): Promise<SerovalNode> {
+  result.then((node) => {
+    nodes.add(node);
+  }, ignoreRejection);
+  return result;
+}
+
 async function parsePlugin(
   ctx: AsyncParserContext,
   depth: number,
@@ -389,26 +414,25 @@ async function parsePlugin(
     for (let i = 0, len = currentPlugins.length; i < len; i++) {
       const plugin = currentPlugins[i];
       if (plugin.parse.async && plugin.test(current)) {
-        return createPluginNode(
-          id,
-          plugin.tag,
-          // oxlint-disable-next-line no-unsafe-argument -- Plugin info is any because plugins are stored as Plugin<any, any>.
-          await plugin.parse.async(
-            current,
-            {
-              parse: (value): Promise<SerovalNode> => parseAsync(ctx, depth, value),
-              parseStreamSource(source): Promise<SerovalNode> {
-                if (depth >= ctx.base.depthLimit) {
-                  throw new SerovalDepthLimitError(ctx.base.depthLimit);
-                }
-                return parseAsyncIterable(ctx, depth + 1, source);
-              },
+        // oxlint-disable-next-line no-unsafe-assignment -- Plugin info is any because plugins are stored as Plugin<any, any>.
+        const info = await plugin.parse.async(
+          current,
+          {
+            parse: (value): Promise<SerovalNode> =>
+              recordParsedNode(ctx.pluginNodes, parseAsync(ctx, depth, value)),
+            parseStreamSource(source): Promise<SerovalNode> {
+              if (depth >= ctx.base.depthLimit) {
+                throw new SerovalDepthLimitError(ctx.base.depthLimit);
+              }
+              return recordParsedNode(ctx.pluginNodes, parseAsyncIterable(ctx, depth + 1, source));
             },
-            {
-              id,
-            },
-          ),
+          },
+          {
+            id,
+          },
         );
+        // oxlint-disable-next-line no-unsafe-argument -- Same as above.
+        return createPluginNode(id, plugin.tag, info);
       }
     }
   }
@@ -469,7 +493,10 @@ function parseStreamHandle<T>(
       if (settled) {
         return;
       }
-      markParserRef(this.base, id);
+      this.base.marked.add(id);
+      if (unparsed > 0) {
+        this.overlapped = true;
+      }
       const slot = sequence.push(NIL) - 1;
       unparsed++;
       if (type !== SerovalNodeType.StreamNext) {
@@ -533,7 +560,7 @@ async function parseAsyncIterable(
   for (;;) {
     let result: IteratorResult<unknown>;
     // Every iteration adds an event that reads the stream's reference.
-    markParserRef(ctx.base, id);
+    ctx.base.marked.add(id);
     try {
       result = await iterator.next();
     } catch (error) {
@@ -747,7 +774,11 @@ export async function parseTopAsync(
   const refs = ctx.base.refs;
   const size = refs.size;
   try {
-    return await parseAsync(ctx, 0, current);
+    const node = await parseAsync(ctx, 0, current);
+    if (ctx.overlapped && ctx.base.sharedRefs > 0) {
+      orderNodes(node, ctx.pluginNodes, ctx.base.depthLimit);
+    }
+    return node;
   } catch (error) {
     rollbackRefs(refs, size);
     throw error instanceof SerovalParserError ? error : new SerovalParserError(error);

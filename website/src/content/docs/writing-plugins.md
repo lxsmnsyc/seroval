@@ -211,6 +211,7 @@ value.countdown.on({
 ## Rules
 
 - Always parse nested values with `ctx.parse`, never by hand. This keeps references and cycles inside them intact.
+- Return the nodes `ctx.parse` gives you as they are, without copying them. A copied node is not found when an async serializer orders the values shared by stream events.
 - Build the JavaScript output only from `ctx.serialize` results and fixed strings. Never insert a value from the node yourself.
 - Validate everything `ctx.deserialize` returns before you use it, with `validate` or by hand. See [Plugin security](./plugin-security.md).
 

@@ -51,6 +51,10 @@ export interface BaseParserContext extends PluginAccessOptions {
 
   marked: Set<number>;
 
+  // How many times `markParserRef` ran. A stream event or an async iterable
+  // marks its own stream without it, so the count only follows shared values.
+  sharedRefs: number;
+
   refs: Map<unknown, number>;
 
   features: number;
@@ -64,6 +68,7 @@ export function createBaseParserContext(options: BaseParserContextOptions): Base
     plugins: options.plugins,
     plainObjectPlugins: getPlainObjectPlugins(options.plugins),
     marked: new Set(),
+    sharedRefs: 0,
     features: ALL_ENABLED ^ (options.disabledFeatures ?? 0),
     refs: options.refs ?? new Map<unknown, number>(),
     // oxlint-disable-next-line prefer-nullish-coalescing -- A zero limit falls back to the default.
@@ -94,6 +99,7 @@ export function getObjectPlugins(
  * @param id
  */
 export function markParserRef(ctx: BaseParserContext, id: number): void {
+  ctx.sharedRefs++;
   ctx.marked.add(id);
 }
 
