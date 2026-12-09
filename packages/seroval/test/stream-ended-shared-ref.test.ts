@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createStream, crossSerializeStream, fromCrossJSON, toCrossJSONStream } from '../src';
-import type { SerovalNode } from '../src';
+import {
+  createLiveStream,
+  createPlugin,
+  createStream,
+  crossSerializeStream,
+  fromCrossJSON,
+  toCrossJSONStream,
+} from '../src';
+import type { SerovalNode, StreamParsePluginContext } from '../src';
+import { createStreamParserContext, startStreamParse } from '../src/core/context/stream-parser';
 
 function endedStream(thrown: unknown): ReturnType<typeof createStream<unknown>> {
   const stream = createStream<unknown>();
@@ -97,5 +105,91 @@ describe('stream ended before serialization', () => {
     }
     const event = refs.find((ref) => ref instanceof Map);
     expect(event instanceof Map && event.get(0)).toBe(Symbol.asyncIterator);
+  });
+
+  it('flushes events a plugin parses outside the entry points', async () => {
+    const token = {};
+    let pluginCtx!: StreamParsePluginContext;
+    const plugin = createPlugin<object, Record<string, never>>({
+      tag: 'late-ended-stream',
+      test: (value) => value === token,
+      parse: {
+        stream(_value, current) {
+          pluginCtx = current;
+          current.pushPendingState();
+          return {};
+        },
+      },
+      serialize: () => '({})',
+      deserialize: () => token,
+    });
+    const nodes: SerovalNode[] = [];
+    let done = 0;
+    const ctx = createStreamParserContext({
+      plugins: [plugin],
+      onParse(node) {
+        nodes.push(node);
+      },
+      onDone() {
+        done++;
+      },
+    });
+    startStreamParse(ctx, token);
+    await Promise.resolve();
+    const node = pluginCtx.parse({ s: endedStream(1) });
+    pluginCtx.onParse(node);
+    pluginCtx.popPendingState();
+    // The plugin node, the node it queued and the replayed event.
+    expect(nodes.length).toBeGreaterThanOrEqual(3);
+    expect(ctx.state.alive).toBe(false);
+    expect(done).toBe(1);
+  });
+  it('reports a replayed event that fails to parse', () => {
+    const failure = new Error('bad event');
+    const stream = endedStream({
+      get x(): unknown {
+        throw failure;
+      },
+    });
+    const errors: unknown[] = [];
+    crossSerializeStream([stream], {
+      onSerialize() {},
+      onError(error) {
+        errors.push(error);
+      },
+    });
+    expect(errors).toHaveLength(1);
+  });
+  it('keeps replayed events in order after the root', () => {
+    const stream = createStream<unknown>();
+    stream.next('a');
+    stream.next('b');
+    stream.return('c');
+    const chunks = serializeChunks({ stream });
+    expect(chunks).toHaveLength(4);
+    expect(chunks[1]).toContain('"a"');
+    expect(chunks[2]).toContain('"b"');
+    expect(chunks[3]).toContain('"c"');
+  });
+  it('serializes a live stream next to an ended one', async () => {
+    const live = createLiveStream<unknown>();
+    const chunks: string[] = [];
+    let done = false;
+    crossSerializeStream([endedStream(Symbol.asyncIterator), live.stream], {
+      onSerialize(chunk) {
+        chunks.push(chunk);
+      },
+      onDone() {
+        done = true;
+      },
+    });
+    await live.producer.write(Symbol.asyncIterator);
+    await live.producer.close(1);
+    expect(done).toBe(true);
+    const refs: unknown[] = [];
+    for (const chunk of chunks) {
+      evaluateChunk(chunk, refs);
+    }
+    expect(refs).toContain(Symbol.asyncIterator);
   });
 });

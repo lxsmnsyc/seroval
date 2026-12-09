@@ -103,6 +103,11 @@ function createStreamParsePluginContext(
     onParse(node) {
       if (state.alive) {
         state.queue.push({ node, initial: false, accept: NIL, refs: ctx.base.refs.size });
+        // A plugin can parse outside every parse entry point. Replayed events
+        // it held back follow the node that holds them.
+        if (state.parsing === 0) {
+          flushDeferred(ctx);
+        }
         drainOutput(ctx);
       }
     },
@@ -431,6 +436,11 @@ function pushPendingState(ctx: StreamParserContext): void {
 function popPendingState(ctx: StreamParserContext): void {
   if (ctx.state.alive) {
     ctx.state.pending--;
+    // A plugin that parsed an ended stream and never queued a node still
+    // owes the events the stream replayed.
+    if (ctx.state.parsing === 0) {
+      flushDeferred(ctx);
+    }
     checkStreamParse(ctx);
   }
 }
@@ -478,6 +488,7 @@ function parseEvent(
     }
   }
   if (failure) {
+    // The parser stops, so the events other streams held back are dropped too.
     state.deferred.length = 0;
     stopStreamParse(ctx, 1, failure.value);
   } else {
@@ -594,6 +605,7 @@ function checkStreamParse(ctx: StreamParserContext): void {
   if (
     state.alive &&
     state.parsing === 0 &&
+    state.deferred.length === 0 &&
     state.pending <= 0 &&
     state.head === state.queue.length &&
     !state.writing
