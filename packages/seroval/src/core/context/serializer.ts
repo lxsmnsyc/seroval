@@ -633,27 +633,46 @@ function serializeArray(ctx: SerializerContext, node: SerovalArrayNode): string 
   return '[]';
 }
 
+/**
+ * Checks if the property is a string key whose value is a parent, which is
+ * assigned after the literal.
+ */
+function isStringKeyInStack(
+  ctx: BaseSerializerContext,
+  key: SerovalObjectRecordKey,
+  val: SerovalNode,
+): boolean {
+  return typeof key === 'string' && isIndexedValueInStack(ctx, val);
+}
+
 function serializeProperty(
   ctx: SerializerContext,
   source: SerovalNodeWithProperties,
   key: SerovalObjectRecordKey,
   val: SerovalNode,
+  hasLaterKey: boolean,
 ): string {
   if (typeof key === 'string') {
     const kind = getKeyKind(key);
+    let serializedKey: string;
+    if (key !== '__proto__') {
+      serializedKey = kind === KeyKind.Quoted ? '"' + key + '"' : key;
+    } else {
+      // `__proto__` as an identifier or string key in an object literal is the
+      // prototype setter, not an own property; use a computed key so the
+      // round-trip preserves it as an actual own property.
+      serializedKey = '["' + key + '"]';
+    }
     if (isIndexedValueInStack(ctx.base, val)) {
       const refParam = getRefParam(ctx, (val as SerovalIndexedValueNode).i);
       markSerializerRef(ctx.base, source.i);
       createKeyAssign(ctx, source.i, kind, key, refParam);
-      return '';
+      // A key that stays in the literal comes after this one, so the literal
+      // creates this key with a placeholder to keep its place. The assignment
+      // sets the real value.
+      return hasLaterKey ? serializedKey + ':0' : '';
     }
-    if (key !== '__proto__') {
-      return (kind === KeyKind.Quoted ? '"' + key + '"' : key) + ':' + serialize(ctx, val);
-    }
-    // `__proto__` as an identifier or string key in an object literal is the
-    // prototype setter, not an own property; use a computed key so the
-    // round-trip preserves it as an actual own property.
-    return '["' + key + '"]:' + serialize(ctx, val);
+    return serializedKey + ':' + serialize(ctx, val);
   }
   return '[' + serialize(ctx, key) + ']:' + serialize(ctx, val);
 }
@@ -668,9 +687,14 @@ function serializeProperties(
   if (len > 0) {
     const values = record.v;
     ctx.base.stack.push(source.i);
-    let result = serializeProperty(ctx, source, keys[0], values[0]);
+    // Find the last key that the literal holds
+    let last = len - 1;
+    while (last > 0 && isStringKeyInStack(ctx.base, keys[last], values[last])) {
+      last--;
+    }
+    let result = serializeProperty(ctx, source, keys[0], values[0], last > 0);
     for (let i = 1, item: string; i < len; i++) {
-      item = serializeProperty(ctx, source, keys[i], values[i]);
+      item = serializeProperty(ctx, source, keys[i], values[i], i < last);
       result += (item && result && ',') + item;
     }
     ctx.base.stack.pop();
@@ -995,13 +1019,19 @@ function serializeView(
   } else {
     construct = TYPED_ARRAY_CONSTRUCTOR_STRING[node.s];
   }
-  return 'new ' + construct + '(' + serialize(ctx, node.f) + ',' +
+  return (
+    'new ' +
+    construct +
+    '(' +
+    serialize(ctx, node.f) +
+    ',' +
     // oxlint-disable-next-line no-unnecessary-type-conversion -- `compileJSON` nodes can hold any value here.
     +node.b +
     ',' +
     // oxlint-disable-next-line no-unnecessary-type-conversion -- Same as above.
     +node.l +
-    ')';
+    ')'
+  );
 }
 
 function serializeAggregateError(ctx: SerializerContext, node: SerovalAggregateErrorNode): string {
