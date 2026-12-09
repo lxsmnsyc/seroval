@@ -449,6 +449,10 @@ function parseStreamHandle<T>(
   let unparsed = 0;
   let ended = false;
   let settled = false;
+  // Events parse one after another. The first parse to reach a shared value
+  // defines it, and the serializer writes the events in arrival order, so a
+  // later event must not define a value an earlier event uses.
+  let tail: Promise<unknown> = Promise.resolve();
   const fail = (error: unknown): void => {
     if (!settled) {
       settled = true;
@@ -475,7 +479,16 @@ function parseStreamHandle<T>(
       if (type !== SerovalNodeType.StreamNext) {
         ended = true;
       }
-      parseAsync(this, depth, value).then((data) => {
+      let parsing: Promise<SerovalNode>;
+      if (unparsed === 1) {
+        parsing = parseAsync(this, depth, value);
+      } else {
+        // Keep a rejecting promise handled while it waits for its turn.
+        handleChildPromises([value]);
+        parsing = tail.then(async () => parseAsync(this, depth, value));
+      }
+      tail = parsing.then(NIL, ignoreRejection);
+      parsing.then((data) => {
         if (!settled) {
           sequence[slot] = createStreamEventNode(type, id, data);
           unparsed--;
