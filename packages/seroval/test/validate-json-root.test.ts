@@ -11,7 +11,7 @@ import {
 
 // The root of a JSON payload comes from outside, so every shape must end in a
 // Seroval error and never in a bare TypeError.
-function expectSerovalError(run: () => unknown): void {
+function expectSerovalError(run: () => unknown, code?: string): void {
   let caught: unknown;
   try {
     run();
@@ -19,6 +19,9 @@ function expectSerovalError(run: () => unknown): void {
     caught = error;
   }
   expect(caught).toBeInstanceOf(SerovalError);
+  if (code !== undefined) {
+    expect(caught).toHaveProperty('code', code);
+  }
 }
 
 // A value of any shape, passed where the decoders expect a payload.
@@ -88,15 +91,15 @@ describe('JSON payload root validation', () => {
     ['compileJSON', (value: unknown) => compileJSON(asPayload(value))],
   ])('%s', (_name, decode) => {
     it.each(NOT_OBJECTS)('rejects a payload that is %s', (_label, value) => {
-      expectSerovalError(() => decode(value));
+      expectSerovalError(() => decode(value), 'SRV008');
     });
 
     it.each(BAD_FEATURES)('rejects features that are %s', (_label, value) => {
-      expectSerovalError(() => decode(withRoot('f', value)));
+      expectSerovalError(() => decode(withRoot('f', value)), 'SRV008');
     });
 
     it.each(BAD_MARKED)('rejects marked ids that are %s', (_label, value) => {
-      expectSerovalError(() => decode(withRoot('m', value)));
+      expectSerovalError(() => decode(withRoot('m', value)), 'SRV008');
     });
   });
 
