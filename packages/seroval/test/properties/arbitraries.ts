@@ -476,12 +476,7 @@ type ObjectFlag = 'freeze' | 'seal' | 'preventExtensions';
 function applyFlags(root: unknown, flags: [number, ObjectFlag][]): unknown {
   const containers: object[] = [];
   collectContainers(root, new Set(), containers);
-  const targets: object[] = [];
-  for (const container of containers) {
-    if (!(container instanceof Map) && !(container instanceof Set)) {
-      targets.push(container);
-    }
-  }
+  const targets = containers;
   if (targets.length === 0) {
     return root;
   }

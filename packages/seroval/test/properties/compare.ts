@@ -60,8 +60,8 @@ function findKeyDifference(
 ): string | undefined {
   // Seroval assigns back-references to cycles after the other keys, so the key
   // order may change.
-  const actualKeys = Object.keys(actual).sort();
-  const expectedKeys = Object.keys(expected).sort();
+  const actualKeys = Object.keys(actual);
+  const expectedKeys = Object.keys(expected);
   if (actualKeys.join('\0') !== expectedKeys.join('\0')) {
     return `${path}: keys ${JSON.stringify(actualKeys)} instead of ${JSON.stringify(expectedKeys)}`;
   }
@@ -96,10 +96,6 @@ function findKeyDifference(
   return undefined;
 }
 
-function copyPairs(pairs: Pairs): Pairs {
-  return { decoded: new Map(pairs.decoded), original: new Map(pairs.original) };
-}
-
 function findEntryDifference(
   actual: Iterable<unknown>,
   expected: Iterable<unknown>,
@@ -111,23 +107,12 @@ function findEntryDifference(
   if (actualItems.length !== expectedItems.length) {
     return `${path}: ${actualItems.length} entries instead of ${expectedItems.length}`;
   }
-  // Seroval adds entries that refer back to a cycle after the others, so the
-  // entries may come back in another order. Match each one with the first
-  // decoded entry that fits, trying it on a copy of the pairs first.
-  const unmatched = new Set(actualItems.keys());
+  // The entries keep their order, also around a cycle.
   for (let i = 0; i < expectedItems.length; i++) {
-    let match: number | undefined;
-    for (const j of unmatched) {
-      if (!findDifferenceAt(actualItems[j], expectedItems[i], path, copyPairs(pairs))) {
-        match = j;
-        break;
-      }
+    const difference = findDifferenceAt(actualItems[i], expectedItems[i], `${path}<${i}>`, pairs);
+    if (difference) {
+      return difference;
     }
-    if (match === undefined) {
-      return `${path}<${i}>: no matching entry`;
-    }
-    unmatched.delete(match);
-    findDifferenceAt(actualItems[match], expectedItems[i], path, pairs);
   }
   return undefined;
 }
