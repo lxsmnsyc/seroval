@@ -1,0 +1,738 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`output > ArrayBuffer > crossSerialize 1`] = `
+"$R[0]=($R[1]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQID")"
+`;
+
+exports[`output > ArrayBuffer > crossSerialize with a scope 1`] = `
+"($R=>$R[0]=($R[1]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQID"))($R["example"])"
+`;
+
+exports[`output > ArrayBuffer > serialize 1`] = `
+"((b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQID")"
+`;
+
+exports[`output > BigInt64Array > crossSerialize 1`] = `
+"$R[0]=new BigInt64Array($R[1]=($R[2]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQAAAAAAAAD//////////w=="),0,2)"
+`;
+
+exports[`output > BigInt64Array > crossSerialize with a scope 1`] = `
+"($R=>$R[0]=new BigInt64Array($R[1]=($R[2]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQAAAAAAAAD//////////w=="),0,2))($R["example"])"
+`;
+
+exports[`output > BigInt64Array > serialize 1`] = `
+"new BigInt64Array(((b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQAAAAAAAAD//////////w=="),0,2)"
+`;
+
+exports[`output > DataView > crossSerialize 1`] = `
+"$R[0]=new DataView($R[1]=($R[2]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQIDBA=="),1,2)"
+`;
+
+exports[`output > DataView > crossSerialize with a scope 1`] = `
+"($R=>$R[0]=new DataView($R[1]=($R[2]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQIDBA=="),1,2))($R["example"])"
+`;
+
+exports[`output > DataView > serialize 1`] = `
+"new DataView(((b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQIDBA=="),1,2)"
+`;
+
+exports[`output > Float64Array > crossSerialize 1`] = `
+"$R[0]=new Float64Array($R[1]=($R[2]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AAAAAAAA+D8AAAAAAAD4fw=="),0,2)"
+`;
+
+exports[`output > Float64Array > crossSerialize with a scope 1`] = `
+"($R=>$R[0]=new Float64Array($R[1]=($R[2]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AAAAAAAA+D8AAAAAAAD4fw=="),0,2))($R["example"])"
+`;
+
+exports[`output > Float64Array > serialize 1`] = `
+"new Float64Array(((b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AAAAAAAA+D8AAAAAAAD4fw=="),0,2)"
+`;
+
+exports[`output > Infinity > crossSerialize 1`] = `"1/0"`;
+
+exports[`output > Infinity > crossSerialize with a scope 1`] = `"1/0"`;
+
+exports[`output > Infinity > serialize 1`] = `"1/0"`;
+
+exports[`output > NaN > crossSerialize 1`] = `"0/0"`;
+
+exports[`output > NaN > crossSerialize with a scope 1`] = `"0/0"`;
+
+exports[`output > NaN > serialize 1`] = `"0/0"`;
+
+exports[`output > Symbol.asyncIterator > crossSerialize 1`] = `"$R[0]=Symbol.asyncIterator"`;
+
+exports[`output > Symbol.asyncIterator > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.asyncIterator)($R["example"])"`;
+
+exports[`output > Symbol.asyncIterator > serialize 1`] = `"Symbol.asyncIterator"`;
+
+exports[`output > Symbol.hasInstance > crossSerialize 1`] = `"$R[0]=Symbol.hasInstance"`;
+
+exports[`output > Symbol.hasInstance > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.hasInstance)($R["example"])"`;
+
+exports[`output > Symbol.hasInstance > serialize 1`] = `"Symbol.hasInstance"`;
+
+exports[`output > Symbol.isConcatSpreadable > crossSerialize 1`] = `"$R[0]=Symbol.isConcatSpreadable"`;
+
+exports[`output > Symbol.isConcatSpreadable > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.isConcatSpreadable)($R["example"])"`;
+
+exports[`output > Symbol.isConcatSpreadable > serialize 1`] = `"Symbol.isConcatSpreadable"`;
+
+exports[`output > Symbol.iterator > crossSerialize 1`] = `"$R[0]=Symbol.iterator"`;
+
+exports[`output > Symbol.iterator > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.iterator)($R["example"])"`;
+
+exports[`output > Symbol.iterator > serialize 1`] = `"Symbol.iterator"`;
+
+exports[`output > Symbol.match > crossSerialize 1`] = `"$R[0]=Symbol.match"`;
+
+exports[`output > Symbol.match > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.match)($R["example"])"`;
+
+exports[`output > Symbol.match > serialize 1`] = `"Symbol.match"`;
+
+exports[`output > Symbol.matchAll > crossSerialize 1`] = `"$R[0]=Symbol.matchAll"`;
+
+exports[`output > Symbol.matchAll > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.matchAll)($R["example"])"`;
+
+exports[`output > Symbol.matchAll > serialize 1`] = `"Symbol.matchAll"`;
+
+exports[`output > Symbol.replace > crossSerialize 1`] = `"$R[0]=Symbol.replace"`;
+
+exports[`output > Symbol.replace > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.replace)($R["example"])"`;
+
+exports[`output > Symbol.replace > serialize 1`] = `"Symbol.replace"`;
+
+exports[`output > Symbol.search > crossSerialize 1`] = `"$R[0]=Symbol.search"`;
+
+exports[`output > Symbol.search > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.search)($R["example"])"`;
+
+exports[`output > Symbol.search > serialize 1`] = `"Symbol.search"`;
+
+exports[`output > Symbol.species > crossSerialize 1`] = `"$R[0]=Symbol.species"`;
+
+exports[`output > Symbol.species > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.species)($R["example"])"`;
+
+exports[`output > Symbol.species > serialize 1`] = `"Symbol.species"`;
+
+exports[`output > Symbol.split > crossSerialize 1`] = `"$R[0]=Symbol.split"`;
+
+exports[`output > Symbol.split > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.split)($R["example"])"`;
+
+exports[`output > Symbol.split > serialize 1`] = `"Symbol.split"`;
+
+exports[`output > Symbol.toPrimitive > crossSerialize 1`] = `"$R[0]=Symbol.toPrimitive"`;
+
+exports[`output > Symbol.toPrimitive > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.toPrimitive)($R["example"])"`;
+
+exports[`output > Symbol.toPrimitive > serialize 1`] = `"Symbol.toPrimitive"`;
+
+exports[`output > Symbol.toStringTag > crossSerialize 1`] = `"$R[0]=Symbol.toStringTag"`;
+
+exports[`output > Symbol.toStringTag > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.toStringTag)($R["example"])"`;
+
+exports[`output > Symbol.toStringTag > serialize 1`] = `"Symbol.toStringTag"`;
+
+exports[`output > Symbol.unscopables > crossSerialize 1`] = `"$R[0]=Symbol.unscopables"`;
+
+exports[`output > Symbol.unscopables > crossSerialize with a scope 1`] = `"($R=>$R[0]=Symbol.unscopables)($R["example"])"`;
+
+exports[`output > Symbol.unscopables > serialize 1`] = `"Symbol.unscopables"`;
+
+exports[`output > Temporal.Duration > crossSerialize 1`] = `"$R[0]=Temporal.Duration.from("PT1H30M")"`;
+
+exports[`output > Temporal.Duration > crossSerialize with a scope 1`] = `"($R=>$R[0]=Temporal.Duration.from("PT1H30M"))($R["example"])"`;
+
+exports[`output > Temporal.Duration > serialize 1`] = `"Temporal.Duration.from("PT1H30M")"`;
+
+exports[`output > Temporal.Instant > crossSerialize 1`] = `"$R[0]=Temporal.Instant.from("2023-11-14T22:13:20Z")"`;
+
+exports[`output > Temporal.Instant > crossSerialize with a scope 1`] = `"($R=>$R[0]=Temporal.Instant.from("2023-11-14T22:13:20Z"))($R["example"])"`;
+
+exports[`output > Temporal.Instant > serialize 1`] = `"Temporal.Instant.from("2023-11-14T22:13:20Z")"`;
+
+exports[`output > Temporal.PlainDate > crossSerialize 1`] = `"$R[0]=Temporal.PlainDate.from("2024-02-29")"`;
+
+exports[`output > Temporal.PlainDate > crossSerialize with a scope 1`] = `"($R=>$R[0]=Temporal.PlainDate.from("2024-02-29"))($R["example"])"`;
+
+exports[`output > Temporal.PlainDate > serialize 1`] = `"Temporal.PlainDate.from("2024-02-29")"`;
+
+exports[`output > Temporal.PlainDateTime > crossSerialize 1`] = `"$R[0]=Temporal.PlainDateTime.from("2024-02-29T12:34:56")"`;
+
+exports[`output > Temporal.PlainDateTime > crossSerialize with a scope 1`] = `"($R=>$R[0]=Temporal.PlainDateTime.from("2024-02-29T12:34:56"))($R["example"])"`;
+
+exports[`output > Temporal.PlainDateTime > serialize 1`] = `"Temporal.PlainDateTime.from("2024-02-29T12:34:56")"`;
+
+exports[`output > Temporal.PlainMonthDay > crossSerialize 1`] = `"$R[0]=Temporal.PlainMonthDay.from("02-29")"`;
+
+exports[`output > Temporal.PlainMonthDay > crossSerialize with a scope 1`] = `"($R=>$R[0]=Temporal.PlainMonthDay.from("02-29"))($R["example"])"`;
+
+exports[`output > Temporal.PlainMonthDay > serialize 1`] = `"Temporal.PlainMonthDay.from("02-29")"`;
+
+exports[`output > Temporal.PlainTime > crossSerialize 1`] = `"$R[0]=Temporal.PlainTime.from("12:34:56.789")"`;
+
+exports[`output > Temporal.PlainTime > crossSerialize with a scope 1`] = `"($R=>$R[0]=Temporal.PlainTime.from("12:34:56.789"))($R["example"])"`;
+
+exports[`output > Temporal.PlainTime > serialize 1`] = `"Temporal.PlainTime.from("12:34:56.789")"`;
+
+exports[`output > Temporal.PlainYearMonth > crossSerialize 1`] = `"$R[0]=Temporal.PlainYearMonth.from("2024-02")"`;
+
+exports[`output > Temporal.PlainYearMonth > crossSerialize with a scope 1`] = `"($R=>$R[0]=Temporal.PlainYearMonth.from("2024-02"))($R["example"])"`;
+
+exports[`output > Temporal.PlainYearMonth > serialize 1`] = `"Temporal.PlainYearMonth.from("2024-02")"`;
+
+exports[`output > Temporal.ZonedDateTime > crossSerialize 1`] = `"$R[0]=Temporal.ZonedDateTime.from("2024-02-29T12:34:56+08:00[Asia/Manila]")"`;
+
+exports[`output > Temporal.ZonedDateTime > crossSerialize with a scope 1`] = `"($R=>$R[0]=Temporal.ZonedDateTime.from("2024-02-29T12:34:56+08:00[Asia/Manila]"))($R["example"])"`;
+
+exports[`output > Temporal.ZonedDateTime > serialize 1`] = `"Temporal.ZonedDateTime.from("2024-02-29T12:34:56+08:00[Asia/Manila]")"`;
+
+exports[`output > Uint8Array > crossSerialize 1`] = `
+"$R[0]=new Uint8Array($R[1]=($R[2]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQL/"),0,3)"
+`;
+
+exports[`output > Uint8Array > crossSerialize with a scope 1`] = `
+"($R=>$R[0]=new Uint8Array($R[1]=($R[2]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQL/"),0,3))($R["example"])"
+`;
+
+exports[`output > Uint8Array > serialize 1`] = `
+"new Uint8Array(((b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQL/"),0,3)"
+`;
+
+exports[`output > aggregate error > crossSerialize 1`] = `"$R[0]=Object.assign(new AggregateError([],"many"),{name:"AggregateError",errors:$R[1]=[$R[2]=new RangeError("inner")]})"`;
+
+exports[`output > aggregate error > crossSerialize with a scope 1`] = `"($R=>$R[0]=Object.assign(new AggregateError([],"many"),{name:"AggregateError",errors:$R[1]=[$R[2]=new RangeError("inner")]}))($R["example"])"`;
+
+exports[`output > aggregate error > serialize 1`] = `"Object.assign(new AggregateError([],"many"),{name:"AggregateError",errors:[new RangeError("inner")]})"`;
+
+exports[`output > array > crossSerialize 1`] = `"$R[0]=[1,"two",null]"`;
+
+exports[`output > array > crossSerialize with a scope 1`] = `"($R=>$R[0]=[1,"two",null])($R["example"])"`;
+
+exports[`output > array > serialize 1`] = `"[1,"two",null]"`;
+
+exports[`output > bigint > crossSerialize 1`] = `"123456789012345678901234567890n"`;
+
+exports[`output > bigint > crossSerialize with a scope 1`] = `"123456789012345678901234567890n"`;
+
+exports[`output > bigint > serialize 1`] = `"123456789012345678901234567890n"`;
+
+exports[`output > boxed bigint > crossSerialize 1`] = `"$R[0]=Object(10n)"`;
+
+exports[`output > boxed bigint > crossSerialize with a scope 1`] = `"($R=>$R[0]=Object(10n))($R["example"])"`;
+
+exports[`output > boxed bigint > serialize 1`] = `"Object(10n)"`;
+
+exports[`output > boxed boolean > crossSerialize 1`] = `"$R[0]=Object(!0)"`;
+
+exports[`output > boxed boolean > crossSerialize with a scope 1`] = `"($R=>$R[0]=Object(!0))($R["example"])"`;
+
+exports[`output > boxed boolean > serialize 1`] = `"Object(!0)"`;
+
+exports[`output > boxed number > crossSerialize 1`] = `"$R[0]=Object(1.5)"`;
+
+exports[`output > boxed number > crossSerialize with a scope 1`] = `"($R=>$R[0]=Object(1.5))($R["example"])"`;
+
+exports[`output > boxed number > serialize 1`] = `"Object(1.5)"`;
+
+exports[`output > boxed string > crossSerialize 1`] = `"$R[0]=Object("boxed")"`;
+
+exports[`output > boxed string > crossSerialize with a scope 1`] = `"($R=>$R[0]=Object("boxed"))($R["example"])"`;
+
+exports[`output > boxed string > serialize 1`] = `"Object("boxed")"`;
+
+exports[`output > date > crossSerialize 1`] = `"$R[0]=new Date("2023-11-14T22:13:20.123Z")"`;
+
+exports[`output > date > crossSerialize with a scope 1`] = `"($R=>$R[0]=new Date("2023-11-14T22:13:20.123Z"))($R["example"])"`;
+
+exports[`output > date > serialize 1`] = `"new Date("2023-11-14T22:13:20.123Z")"`;
+
+exports[`output > empty array > crossSerialize 1`] = `"$R[0]=[]"`;
+
+exports[`output > empty array > crossSerialize with a scope 1`] = `"($R=>$R[0]=[])($R["example"])"`;
+
+exports[`output > empty array > serialize 1`] = `"[]"`;
+
+exports[`output > empty map > crossSerialize 1`] = `"$R[0]=($R[1]=[],new Map)"`;
+
+exports[`output > empty map > crossSerialize with a scope 1`] = `"($R=>$R[0]=($R[1]=[],new Map))($R["example"])"`;
+
+exports[`output > empty map > serialize 1`] = `"new Map"`;
+
+exports[`output > empty object > crossSerialize 1`] = `"($R[0]={})"`;
+
+exports[`output > empty object > crossSerialize with a scope 1`] = `"($R=>$R[0]={})($R["example"])"`;
+
+exports[`output > empty object > serialize 1`] = `"({})"`;
+
+exports[`output > empty set > crossSerialize 1`] = `"$R[0]=new Set"`;
+
+exports[`output > empty set > crossSerialize with a scope 1`] = `"($R=>$R[0]=new Set)($R["example"])"`;
+
+exports[`output > empty set > serialize 1`] = `"new Set"`;
+
+exports[`output > error > crossSerialize 1`] = `"$R[0]=Object.assign(new TypeError("bad"),{cause:"why"})"`;
+
+exports[`output > error > crossSerialize with a scope 1`] = `"($R=>$R[0]=Object.assign(new TypeError("bad"),{cause:"why"}))($R["example"])"`;
+
+exports[`output > error > serialize 1`] = `"Object.assign(new TypeError("bad"),{cause:"why"})"`;
+
+exports[`output > false > crossSerialize 1`] = `"!1"`;
+
+exports[`output > false > crossSerialize with a scope 1`] = `"!1"`;
+
+exports[`output > false > serialize 1`] = `"!1"`;
+
+exports[`output > float > crossSerialize 1`] = `"1.5"`;
+
+exports[`output > float > crossSerialize with a scope 1`] = `"1.5"`;
+
+exports[`output > float > serialize 1`] = `"1.5"`;
+
+exports[`output > frozen array > crossSerialize 1`] = `"($R[0]=[1,2],Object.freeze($R[0]),$R[0])"`;
+
+exports[`output > frozen array > crossSerialize with a scope 1`] = `"($R=>($R[0]=[1,2],Object.freeze($R[0]),$R[0]))($R["example"])"`;
+
+exports[`output > frozen array > serialize 1`] = `"(h=>(h=[1,2],Object.freeze(h),h))()"`;
+
+exports[`output > frozen object > crossSerialize 1`] = `"($R[0]={a:1},Object.freeze($R[0]),$R[0])"`;
+
+exports[`output > frozen object > crossSerialize with a scope 1`] = `"($R=>($R[0]={a:1},Object.freeze($R[0]),$R[0]))($R["example"])"`;
+
+exports[`output > frozen object > serialize 1`] = `"(h=>(h={a:1},Object.freeze(h),h))()"`;
+
+exports[`output > integer > crossSerialize 1`] = `"3735928559"`;
+
+exports[`output > integer > crossSerialize with a scope 1`] = `"3735928559"`;
+
+exports[`output > integer > serialize 1`] = `"3735928559"`;
+
+exports[`output > invalid date > crossSerialize 1`] = `"$R[0]=new Date("")"`;
+
+exports[`output > invalid date > crossSerialize with a scope 1`] = `"($R=>$R[0]=new Date(""))($R["example"])"`;
+
+exports[`output > invalid date > serialize 1`] = `"new Date("")"`;
+
+exports[`output > iterable > crossSerialize 1`] = `
+"($R[0]={[$R[1]=Symbol.iterator]:($R[2]=((symbol) => (sequence) => () => {
+	let index = 0;
+	const instance = {
+		[symbol]() {
+			return instance;
+		},
+		next() {
+			if (index > sequence.d) {
+				return {
+					done: true,
+					value: undefined
+				};
+			};
+			const currentIndex = index++;
+			const data = sequence.v[currentIndex];
+			if (currentIndex === sequence.t) {
+				throw data;
+			};
+			return {
+				done: currentIndex === sequence.d,
+				value: data
+			};
+		}
+	};
+	return instance;
+})($R[1]))($R[3]={__SEROVAL_SEQUENCE__:!0,v:[1,2,void 0],t:-1,d:2})})"
+`;
+
+exports[`output > iterable > crossSerialize with a scope 1`] = `
+"($R=>$R[0]={[$R[1]=Symbol.iterator]:($R[2]=((symbol) => (sequence) => () => {
+	let index = 0;
+	const instance = {
+		[symbol]() {
+			return instance;
+		},
+		next() {
+			if (index > sequence.d) {
+				return {
+					done: true,
+					value: undefined
+				};
+			};
+			const currentIndex = index++;
+			const data = sequence.v[currentIndex];
+			if (currentIndex === sequence.t) {
+				throw data;
+			};
+			return {
+				done: currentIndex === sequence.d,
+				value: data
+			};
+		}
+	};
+	return instance;
+})($R[1]))($R[3]={__SEROVAL_SEQUENCE__:!0,v:[1,2,void 0],t:-1,d:2})})($R["example"])"
+`;
+
+exports[`output > iterable > serialize 1`] = `
+"(h=>({[h=Symbol.iterator]:(((symbol) => (sequence) => () => {
+	let index = 0;
+	const instance = {
+		[symbol]() {
+			return instance;
+		},
+		next() {
+			if (index > sequence.d) {
+				return {
+					done: true,
+					value: undefined
+				};
+			};
+			const currentIndex = index++;
+			const data = sequence.v[currentIndex];
+			if (currentIndex === sequence.t) {
+				throw data;
+			};
+			return {
+				done: currentIndex === sequence.d,
+				value: data
+			};
+		}
+	};
+	return instance;
+})(h))({__SEROVAL_SEQUENCE__:!0,v:[1,2,void 0],t:-1,d:2})}))()"
+`;
+
+exports[`output > map > crossSerialize 1`] = `"$R[0]=($R[1]=[],new Map([["a",1],[$R[2]={k:1},$R[3]=new Set([1])]]))"`;
+
+exports[`output > map > crossSerialize with a scope 1`] = `"($R=>$R[0]=($R[1]=[],new Map([["a",1],[$R[2]={k:1},$R[3]=new Set([1])]])))($R["example"])"`;
+
+exports[`output > map > serialize 1`] = `"new Map([["a",1],[{k:1},new Set([1])]])"`;
+
+exports[`output > mutual cycle > crossSerialize 1`] = `"($R[0]={name:"first",second:$R[1]={name:"second"}},$R[1].first=$R[0],$R[0])"`;
+
+exports[`output > mutual cycle > crossSerialize with a scope 1`] = `"($R=>($R[0]={name:"first",second:$R[1]={name:"second"}},$R[1].first=$R[0],$R[0]))($R["example"])"`;
+
+exports[`output > mutual cycle > serialize 1`] = `"((h,j)=>(h={name:"first",second:j={name:"second"}},j.first=h,h))()"`;
+
+exports[`output > negative Infinity > crossSerialize 1`] = `"-1/0"`;
+
+exports[`output > negative Infinity > crossSerialize with a scope 1`] = `"-1/0"`;
+
+exports[`output > negative Infinity > serialize 1`] = `"-1/0"`;
+
+exports[`output > negative bigint > crossSerialize 1`] = `"-1n"`;
+
+exports[`output > negative bigint > crossSerialize with a scope 1`] = `"-1n"`;
+
+exports[`output > negative bigint > serialize 1`] = `"-1n"`;
+
+exports[`output > negative zero > crossSerialize 1`] = `"-0"`;
+
+exports[`output > negative zero > crossSerialize with a scope 1`] = `"-0"`;
+
+exports[`output > negative zero > serialize 1`] = `"-0"`;
+
+exports[`output > non-extensible object > crossSerialize 1`] = `"($R[0]={a:1},Object.preventExtensions($R[0]),$R[0])"`;
+
+exports[`output > non-extensible object > crossSerialize with a scope 1`] = `"($R=>($R[0]={a:1},Object.preventExtensions($R[0]),$R[0]))($R["example"])"`;
+
+exports[`output > non-extensible object > serialize 1`] = `"(h=>(h={a:1},Object.preventExtensions(h),h))()"`;
+
+exports[`output > null > crossSerialize 1`] = `"null"`;
+
+exports[`output > null > crossSerialize with a scope 1`] = `"null"`;
+
+exports[`output > null > serialize 1`] = `"null"`;
+
+exports[`output > null-prototype object > crossSerialize 1`] = `"$R[0]=Object.assign(Object.create(null),{key:"value","quoted-key":1})"`;
+
+exports[`output > null-prototype object > crossSerialize with a scope 1`] = `"($R=>$R[0]=Object.assign(Object.create(null),{key:"value","quoted-key":1}))($R["example"])"`;
+
+exports[`output > null-prototype object > serialize 1`] = `"Object.assign(Object.create(null),{key:"value","quoted-key":1})"`;
+
+exports[`output > object > crossSerialize 1`] = `"($R[0]={3:"three",a:1,"b-c":2})"`;
+
+exports[`output > object > crossSerialize with a scope 1`] = `"($R=>$R[0]={3:"three",a:1,"b-c":2})($R["example"])"`;
+
+exports[`output > object > serialize 1`] = `"({3:"three",a:1,"b-c":2})"`;
+
+exports[`output > object with Symbol.isConcatSpreadable > crossSerialize 1`] = `"($R[0]={length:0,[$R[1]=Symbol.isConcatSpreadable]:!0})"`;
+
+exports[`output > object with Symbol.isConcatSpreadable > crossSerialize with a scope 1`] = `"($R=>$R[0]={length:0,[$R[1]=Symbol.isConcatSpreadable]:!0})($R["example"])"`;
+
+exports[`output > object with Symbol.isConcatSpreadable > serialize 1`] = `"({length:0,[Symbol.isConcatSpreadable]:!0})"`;
+
+exports[`output > object with Symbol.toStringTag > crossSerialize 1`] = `"($R[0]={a:1,[$R[1]=Symbol.toStringTag]:"Tagged"})"`;
+
+exports[`output > object with Symbol.toStringTag > crossSerialize with a scope 1`] = `"($R=>$R[0]={a:1,[$R[1]=Symbol.toStringTag]:"Tagged"})($R["example"])"`;
+
+exports[`output > object with Symbol.toStringTag > serialize 1`] = `"({a:1,[Symbol.toStringTag]:"Tagged"})"`;
+
+exports[`output > object with special keys > crossSerialize 1`] = `"($R[0]={constructor:1,toString:2,["__proto__"]:3})"`;
+
+exports[`output > object with special keys > crossSerialize with a scope 1`] = `"($R=>$R[0]={constructor:1,toString:2,["__proto__"]:3})($R["example"])"`;
+
+exports[`output > object with special keys > serialize 1`] = `"({constructor:1,toString:2,["__proto__"]:3})"`;
+
+exports[`output > regexp > crossSerialize 1`] = `"$R[0]=/ab+c/gi"`;
+
+exports[`output > regexp > crossSerialize with a scope 1`] = `"($R=>$R[0]=/ab+c/gi)($R["example"])"`;
+
+exports[`output > regexp > serialize 1`] = `"/ab+c/gi"`;
+
+exports[`output > regexp with a slash and a script end > crossSerialize 1`] = `"$R[0]=new RegExp("\\x3C\\\\/script>\\\\/","")"`;
+
+exports[`output > regexp with a slash and a script end > crossSerialize with a scope 1`] = `"($R=>$R[0]=new RegExp("\\x3C\\\\/script>\\\\/",""))($R["example"])"`;
+
+exports[`output > regexp with a slash and a script end > serialize 1`] = `"new RegExp("\\x3C\\\\/script>\\\\/","")"`;
+
+exports[`output > registered reference > crossSerialize 1`] = `"$R[0]=__SEROVAL_REFS__.get("output:reference")"`;
+
+exports[`output > registered reference > crossSerialize with a scope 1`] = `"($R=>$R[0]=__SEROVAL_REFS__.get("output:reference"))($R["example"])"`;
+
+exports[`output > registered reference > serialize 1`] = `"__SEROVAL_REFS__.get("output:reference")"`;
+
+exports[`output > sealed object > crossSerialize 1`] = `"($R[0]={a:1},Object.seal($R[0]),$R[0])"`;
+
+exports[`output > sealed object > crossSerialize with a scope 1`] = `"($R=>($R[0]={a:1},Object.seal($R[0]),$R[0]))($R["example"])"`;
+
+exports[`output > sealed object > serialize 1`] = `"(h=>(h={a:1},Object.seal(h),h))()"`;
+
+exports[`output > self-referencing array > crossSerialize 1`] = `"($R[0]=[,1],$R[0][0]=$R[0],$R[0])"`;
+
+exports[`output > self-referencing array > crossSerialize with a scope 1`] = `"($R=>($R[0]=[,1],$R[0][0]=$R[0],$R[0]))($R["example"])"`;
+
+exports[`output > self-referencing array > serialize 1`] = `"(h=>(h=[,1],h[0]=h,h))()"`;
+
+exports[`output > set > crossSerialize 1`] = `"$R[0]=new Set([1,"two",$R[1]=[3]])"`;
+
+exports[`output > set > crossSerialize with a scope 1`] = `"($R=>$R[0]=new Set([1,"two",$R[1]=[3]]))($R["example"])"`;
+
+exports[`output > set > serialize 1`] = `"new Set([1,"two",[3]])"`;
+
+exports[`output > shared item > crossSerialize 1`] = `"$R[0]=[$R[1]={shared:!0},$R[1]]"`;
+
+exports[`output > shared item > crossSerialize with a scope 1`] = `"($R=>$R[0]=[$R[1]={shared:!0},$R[1]])($R["example"])"`;
+
+exports[`output > shared item > serialize 1`] = `"(h=>[h={shared:!0},h])()"`;
+
+exports[`output > sparse array > crossSerialize 1`] = `"$R[0]=[,,,"tail",,,]"`;
+
+exports[`output > sparse array > crossSerialize with a scope 1`] = `"($R=>$R[0]=[,,,"tail",,,])($R["example"])"`;
+
+exports[`output > sparse array > serialize 1`] = `"[,,,"tail",,,]"`;
+
+exports[`output > string > crossSerialize 1`] = `""hello""`;
+
+exports[`output > string > crossSerialize with a scope 1`] = `""hello""`;
+
+exports[`output > string > serialize 1`] = `""hello""`;
+
+exports[`output > string with a lone surrogate > crossSerialize 1`] = `""�""`;
+
+exports[`output > string with a lone surrogate > crossSerialize with a scope 1`] = `""�""`;
+
+exports[`output > string with a lone surrogate > serialize 1`] = `""�""`;
+
+exports[`output > string with a newline > crossSerialize 1`] = `""a\\nb\\tc""`;
+
+exports[`output > string with a newline > crossSerialize with a scope 1`] = `""a\\nb\\tc""`;
+
+exports[`output > string with a newline > serialize 1`] = `""a\\nb\\tc""`;
+
+exports[`output > string with a script end > crossSerialize 1`] = `""\\x3C/script>\\x3C!--""`;
+
+exports[`output > string with a script end > crossSerialize with a scope 1`] = `""\\x3C/script>\\x3C!--""`;
+
+exports[`output > string with a script end > serialize 1`] = `""\\x3C/script>\\x3C!--""`;
+
+exports[`output > string with line separators > crossSerialize 1`] = `""\\u2028\\u2029""`;
+
+exports[`output > string with line separators > crossSerialize with a scope 1`] = `""\\u2028\\u2029""`;
+
+exports[`output > string with line separators > serialize 1`] = `""\\u2028\\u2029""`;
+
+exports[`output > string with quotes and backslash > crossSerialize 1`] = `""\\"'\\\\""`;
+
+exports[`output > string with quotes and backslash > crossSerialize with a scope 1`] = `""\\"'\\\\""`;
+
+exports[`output > string with quotes and backslash > serialize 1`] = `""\\"'\\\\""`;
+
+exports[`output > true > crossSerialize 1`] = `"!0"`;
+
+exports[`output > true > crossSerialize with a scope 1`] = `"!0"`;
+
+exports[`output > true > serialize 1`] = `"!0"`;
+
+exports[`output > typed array view over a buffer > crossSerialize 1`] = `
+"$R[0]=new Uint8Array($R[1]=($R[2]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQIDBA=="),1,2)"
+`;
+
+exports[`output > typed array view over a buffer > crossSerialize with a scope 1`] = `
+"($R=>$R[0]=new Uint8Array($R[1]=($R[2]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQIDBA=="),1,2))($R["example"])"
+`;
+
+exports[`output > typed array view over a buffer > serialize 1`] = `
+"new Uint8Array(((b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) {
+		arr[i] = decoded.charCodeAt(i);
+	};
+	return arr.buffer;
+})("AQIDBA=="),1,2)"
+`;
+
+exports[`output > undefined > crossSerialize 1`] = `"void 0"`;
+
+exports[`output > undefined > crossSerialize with a scope 1`] = `"void 0"`;
+
+exports[`output > undefined > serialize 1`] = `"void 0"`;
+
+exports[`output > well-known symbols in an array > crossSerialize 1`] = `"$R[0]=[$R[1]=Symbol.asyncIterator,$R[2]=Symbol.toPrimitive]"`;
+
+exports[`output > well-known symbols in an array > crossSerialize with a scope 1`] = `"($R=>$R[0]=[$R[1]=Symbol.asyncIterator,$R[2]=Symbol.toPrimitive])($R["example"])"`;
+
+exports[`output > well-known symbols in an array > serialize 1`] = `"[Symbol.asyncIterator,Symbol.toPrimitive]"`;
+
+exports[`output > without Object.assign > compileJSON null-prototype object 1`] = `"(h=>h=(h=Object.create(null),h.key="value",h["quoted-key"]=1,h))()"`;
+
+exports[`output > without Object.assign > compileJSON object 1`] = `"({1:2,example:"valid identifier","%example":"invalid identifier"})"`;
+
+exports[`output > without Object.assign > serialize null-prototype object 1`] = `"(h=>h=(h=Object.create(null),h.key="value",h["quoted-key"]=1,h))()"`;
+
+exports[`output > without Object.assign > serialize object 1`] = `"({1:2,example:"valid identifier","%example":"invalid identifier"})"`;

@@ -1,6 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  Feature,
+  SerovalError,
   compileJSON,
   crossSerialize,
   crossSerializeAsync,
@@ -148,6 +150,80 @@ describe('round trip', () => {
         expectSame(await vanilla.value, value);
         const json = fromJSON<typeof source>(sendJSON(await toJSONAsync(source)));
         expectSame(await json.value, value);
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+});
+
+// Switching off a feature changes the syntax of the output, for a target that
+// lacks the feature. The features that only change how a value is built never
+// change the value that comes back.
+const SYNTAX_FEATURES = [Feature.ErrorPrototypeStack, Feature.ObjectAssign];
+
+const FEATURES = [
+  ...SYNTAX_FEATURES,
+  Feature.AggregateError,
+  Feature.BigIntTypedArray,
+  Feature.RegExp,
+  Feature.Temporal,
+];
+
+function combine(features: number[]): number {
+  let mask = 0;
+  for (const feature of features) {
+    mask |= feature;
+  }
+  return mask;
+}
+
+const syntaxFeaturesArb = fc.subarray(SYNTAX_FEATURES).map(combine);
+const anyFeaturesArb = fc.subarray(FEATURES).map(combine);
+
+describe('disabled features', () => {
+  it('serialize', () => {
+    fc.assert(
+      fc.property(valueArb, syntaxFeaturesArb, (value, disabledFeatures) => {
+        expectSame(deserialize(serialize(value, { disabledFeatures })), value);
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+
+  it('toJSON and compileJSON', () => {
+    fc.assert(
+      fc.property(valueArb, syntaxFeaturesArb, (value, disabledFeatures) => {
+        const json = sendJSON(toJSON(value, { disabledFeatures }));
+        expectSame(fromJSON(json), value);
+        expectSame(deserialize(compileJSON(json, { disabledFeatures })), value);
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+
+  it('crossSerialize', () => {
+    fc.assert(
+      fc.property(valueArb, syntaxFeaturesArb, (value, disabledFeatures) => {
+        expectSame(evaluateCross(crossSerialize(value, { disabledFeatures })), value);
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+
+  it('refuses a value only with a Seroval error', () => {
+    fc.assert(
+      fc.property(valueArb, anyFeaturesArb, (value, disabledFeatures) => {
+        for (const run of [
+          () => serialize(value, { disabledFeatures }),
+          () => crossSerialize(value, { disabledFeatures }),
+          () => toJSON(value, { disabledFeatures }),
+        ]) {
+          try {
+            run();
+          } catch (error) {
+            expect(error).toBeInstanceOf(SerovalError);
+          }
+        }
       }),
       FUZZ_PARAMETERS,
     );
