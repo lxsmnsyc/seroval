@@ -645,11 +645,11 @@ exports[`output > string > crossSerialize with a scope 1`] = `""hello""`;
 
 exports[`output > string > serialize 1`] = `""hello""`;
 
-exports[`output > string with a lone surrogate > crossSerialize 1`] = `""�""`;
+exports[`output > string with a lone surrogate > crossSerialize 1`] = `""\\ud800""`;
 
-exports[`output > string with a lone surrogate > crossSerialize with a scope 1`] = `""�""`;
+exports[`output > string with a lone surrogate > crossSerialize with a scope 1`] = `""\\ud800""`;
 
-exports[`output > string with a lone surrogate > serialize 1`] = `""�""`;
+exports[`output > string with a lone surrogate > serialize 1`] = `""\\ud800""`;
 
 exports[`output > string with a newline > crossSerialize 1`] = `""a\\nb\\tc""`;
 

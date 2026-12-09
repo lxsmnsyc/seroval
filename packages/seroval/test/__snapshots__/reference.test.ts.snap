@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`Reference > crossSerialize > crossSerialize > supports Reference 1`] = `"($R=>$R[0]=__SEROVAL_REFS__.get("example"))($R["example"])"`;
-
-exports[`Reference > crossSerialize > supports Reference 1`] = `"$R[0]=__SEROVAL_REFS__.get("example")"`;
-
-exports[`Reference > serialize > supports Reference 1`] = `"__SEROVAL_REFS__.get("example")"`;

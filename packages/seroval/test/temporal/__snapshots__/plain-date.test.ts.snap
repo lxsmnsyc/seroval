@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`Temporal.PlainDate > crossSerialize > scoped > supports Temporal.PlainDate 1`] = `"($R=>$R[0]=Temporal.PlainDate.from("2012-03-04"))($R["example"])"`;
-
-exports[`Temporal.PlainDate > crossSerialize > supports Temporal.PlainDate 1`] = `"$R[0]=Temporal.PlainDate.from("2012-03-04")"`;
-
-exports[`Temporal.PlainDate > serialize > supports Temporal.PlainDate 1`] = `"Temporal.PlainDate.from("2012-03-04")"`;

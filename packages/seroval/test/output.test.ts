@@ -1,3 +1,4 @@
+// oxlint-disable no-unsafe-type-assertion, no-unsafe-return -- The Temporal polyfill and Object.create give `any`.
 import 'temporal-polyfill/global';
 import { describe, expect, it } from 'vitest';
 import { Feature, compileJSON, createReference, crossSerialize, serialize, toJSON } from '../src';
@@ -99,7 +100,7 @@ const EXAMPLES: [string, () => unknown][] = [
   ['string', () => 'hello'],
   ['string with quotes and backslash', () => '"\'\\'],
   ['string with a script end', () => '</script><!--'],
-  ['string with line separators', () => '  '],
+  ['string with line separators', () => String.fromCharCode(0x2028, 0x2029)],
   ['string with a lone surrogate', () => '\ud800'],
   ['string with a newline', () => 'a\nb\tc'],
   ['date', () => new Date(1_700_000_000_123)],
@@ -142,7 +143,10 @@ const EXAMPLES: [string, () => unknown][] = [
   ['boxed bigint', () => Object(10n)],
   ['Uint8Array', () => new Uint8Array([1, 2, 255])],
   ['Float64Array', () => new Float64Array([1.5, Number.NaN])],
-  ['typed array view over a buffer', () => new Uint8Array(new Uint8Array([1, 2, 3, 4]).buffer, 1, 2)],
+  [
+    'typed array view over a buffer',
+    () => new Uint8Array(new Uint8Array([1, 2, 3, 4]).buffer, 1, 2),
+  ],
   ['BigInt64Array', () => new BigInt64Array([1n, -1n])],
   ['ArrayBuffer', () => new Uint8Array([1, 2, 3]).buffer],
   ['DataView', () => new DataView(new Uint8Array([1, 2, 3, 4]).buffer, 1, 2)],
@@ -164,19 +168,24 @@ const EXAMPLES: [string, () => unknown][] = [
   ],
 ];
 
+// A snapshot file cannot hold a lone surrogate, so the output shows it as an escape.
+function show(output: string): string {
+  return output.replace(/[\ud800-\udfff]/g, (unit) => `\\u${unit.charCodeAt(0).toString(16)}`);
+}
+
 describe('output', () => {
   for (const [name, create] of EXAMPLES) {
     describe(name, () => {
       it('serialize', () => {
-        expect(serialize(create())).toMatchSnapshot();
+        expect(show(serialize(create()))).toMatchSnapshot();
       });
 
       it('crossSerialize', () => {
-        expect(crossSerialize(create())).toMatchSnapshot();
+        expect(show(crossSerialize(create()))).toMatchSnapshot();
       });
 
       it('crossSerialize with a scope', () => {
-        expect(crossSerialize(create(), { scopeId: 'example' })).toMatchSnapshot();
+        expect(show(crossSerialize(create(), { scopeId: 'example' }))).toMatchSnapshot();
       });
     });
   }

@@ -1,9 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`string > crossSerialize > supports strings 1`] = `""\\"hello\\"""`;
-
-exports[`string > crossSerialize > supports strings 2`] = `""\\x3Cscript>\\x3C/script>""`;
-
-exports[`string > serialize > supports strings 1`] = `""\\"hello\\"""`;
-
-exports[`string > serialize > supports strings 2`] = `""\\x3Cscript>\\x3C/script>""`;

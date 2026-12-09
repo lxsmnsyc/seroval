@@ -438,7 +438,7 @@ function copyValue(value: unknown): unknown {
   return value;
 }
 
-function linkContainers(source: unknown, links: [number, number][]): unknown {
+function linkContainers(source: unknown, links: [number, number, number][]): unknown {
   // Pick the arrays, plain objects, Maps and Sets in a fresh copy of the tree.
   const root = copyValue(source);
   const containers: object[] = [];
@@ -448,17 +448,43 @@ function linkContainers(source: unknown, links: [number, number][]): unknown {
   }
   // Put a reference to one container inside another. Links to an ancestor make cycles.
   let index = 0;
-  for (const [from, to] of links) {
+  for (const [from, to, place] of links) {
     const holder = containers[from % containers.length];
     const target = containers[to % containers.length];
     if (Array.isArray(holder)) {
-      holder.push(target);
+      holder.splice(place % (holder.length + 1), 0, target);
     } else if (holder instanceof Map) {
-      holder.set(`link${index}`, target);
+      // The link goes among the entries, so entries follow a cycle.
+      const entries = [...holder];
+      entries.splice(place % (entries.length + 1), 0, [`link${index}`, target]);
+      holder.clear();
+      for (const [key, value] of entries) {
+        holder.set(key, value);
+      }
     } else if (holder instanceof Set) {
-      holder.add(target);
+      const items = [...holder];
+      items.splice(place % (items.length + 1), 0, target);
+      holder.clear();
+      for (const item of items) {
+        holder.add(item);
+      }
     } else {
-      (holder as Record<string, unknown>)[`link${index}`] = target;
+      // The link goes among the keys, so keys follow a cycle.
+      const record = holder as Record<string, unknown>;
+      const entries: [string, unknown][] = [];
+      for (const key of Object.keys(record)) {
+        entries.push([key, record[key]]);
+        Reflect.deleteProperty(record, key);
+      }
+      entries.splice(place % (entries.length + 1), 0, [`link${index}`, target]);
+      for (const [key, value] of entries) {
+        Object.defineProperty(record, key, {
+          value,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
     }
     index++;
   }
@@ -499,7 +525,7 @@ function applyFlags(root: unknown, flags: [number, ObjectFlag][]): unknown {
 export const valueArb = fc
   .tuple(
     tree,
-    fc.array(fc.tuple(fc.nat(), fc.nat()), { maxLength: 4 }),
+    fc.array(fc.tuple(fc.nat(), fc.nat(), fc.nat()), { maxLength: 4 }),
     fc.array(
       fc.tuple(fc.nat(), fc.constantFrom<ObjectFlag>('freeze', 'seal', 'preventExtensions')),
       {

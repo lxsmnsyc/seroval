@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`Temporal.PlainYearMonth > crossSerialize > scoped > supports Temporal.PlainYearMonth 1`] = `"($R=>$R[0]=Temporal.PlainYearMonth.from("2025-05"))($R["example"])"`;
-
-exports[`Temporal.PlainYearMonth > crossSerialize > supports Temporal.PlainYearMonth 1`] = `"$R[0]=Temporal.PlainYearMonth.from("2025-05")"`;
-
-exports[`Temporal.PlainYearMonth > serialize > supports Temporal.PlainYearMonth 1`] = `"Temporal.PlainYearMonth.from("2025-05")"`;
