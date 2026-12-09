@@ -44,25 +44,31 @@ npx vitest run
 
 Rebuild `seroval` after changing it, or the plugins tests will run against the old build.
 
-## Fuzzing
+## Property tests
 
-`packages/seroval/fuzz` holds property-based fuzz tests written with [fast-check](https://fast-check.dev). They are not part of `pnpm test` or CI. Run them from the package folder:
+`packages/seroval/test/properties` holds property-based tests written with [fast-check](https://fast-check.dev). They run with the rest of `npx vitest run` at 200 runs per property, and in CI. Most of the type-by-type example tests were replaced by them, so a new type or mode gets a generator there before it gets an example test.
+
+- `round-trip.test.ts` and `async-round-trip.test.ts` generate values with shared references, cycles, flags and error traits, send them through every sync, async and streaming mode, and check that the decoded value has the same shape, key order and entry order. They also check that `serialize` and `crossSerialize` output never contains `</script`, `<!--`, U+2028 or U+2029, and that disabled features still round trip.
+- `binary-round-trip.test.ts`, `binary-api.test.ts` and `scale.test.ts` do the same for binary mode, its sessions, abort signals, plugin stream sources and large payloads. `binary-reference.test.ts` checks that a registered function is never called, and `binary-rejection.test.ts` that binary refuses symbols that are not well-known and a reference key the receiver does not have.
+- `untrusted-json.test.ts` and `untrusted-binary.test.ts` change fields or bytes of the output at random and check that the decoders reject bad input with an Error, without overflowing the stack, leaving an unhandled rejection or changing a built-in prototype.
+- `test/output.test.ts` is a snapshot of the output text for one example of each kind of value. The property tests do not check the text, so read its diff when output changes.
+
+To search longer, run them from the package folder with more runs:
 
 ```bash
 cd packages/seroval
-pnpm fuzz
+FUZZ_RUNS=2000 pnpm fuzz
 ```
-
-- `round-trip.fuzz.ts` generates values with shared references and cycles, sends them through every sync and async mode, and checks that the decoded value has the same shape. It also checks that `serialize` and `crossSerialize` output never contains `</script`, `<!--`, U+2028 or U+2029.
-- `untrusted-json.fuzz.ts` changes fields of `toJSON` and `toCrossJSON` output at random and checks that `fromJSON` and `fromCrossJSON` reject bad input with an Error, without overflowing the stack or changing a built-in prototype.
 
 These environment variables control a run:
 
-- `FUZZ_RUNS`: runs per property (default 200).
+- `FUZZ_RUNS`: runs per property (default 200 in `npx vitest run`, 5000 in `pnpm fuzz`).
 - `FUZZ_SEED` and `FUZZ_PATH`: replay the failure that fast-check printed.
-- `FUZZ_STRICT_ERRORS=1`: also require `fromJSON` and `fromCrossJSON` to throw seroval's own errors, which finds input they do not validate yet.
+- `FUZZ_STRICT_ERRORS=1`: also require the decoders to throw seroval's own errors, which finds input they do not validate yet.
 
-Turn a failure into a regular test in `test/` before fixing it.
+CI uses a new random seed on every run, so a property can fail on a change that did not cause it. A failing property prints its seed and path. Replay it with `FUZZ_SEED=<seed> FUZZ_PATH=<path> npx vitest run test/properties`. Such a failure is a real bug in seroval or in the generator, not a flake: do not rerun until it passes. Report it, or fix it with a property or a regular test in `test/` that fails first.
+
+`packages/seroval/vitest.config.ts` sets a 30 second timeout per test, because a property makes hundreds of runs. One run that never settles fails after 30 seconds and prints its seed.
 
 ## Linting and formatting
 

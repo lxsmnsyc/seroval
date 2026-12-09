@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`Date > crossSerialize > scoped > supports Date 1`] = `"($R=>$R[0]=new Date("2023-03-14T11:16:24.879Z"))($R["example"])"`;
-
-exports[`Date > crossSerialize > supports Date 1`] = `"$R[0]=new Date("2023-03-14T11:16:24.879Z")"`;
-
-exports[`Date > serialize > supports Date 1`] = `"new Date("2023-03-14T11:16:24.879Z")"`;

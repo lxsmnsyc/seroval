@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`Temporal.Instant > crossSerialize > scoped > supports Temporal.Instant 1`] = `"($R=>$R[0]=Temporal.Instant.from("2012-03-04T12:34:56.789Z"))($R["example"])"`;
-
-exports[`Temporal.Instant > crossSerialize > supports Temporal.Instant 1`] = `"$R[0]=Temporal.Instant.from("2012-03-04T12:34:56.789Z")"`;
-
-exports[`Temporal.Instant > serialize > supports Temporal.Instant 1`] = `"Temporal.Instant.from("2012-03-04T12:34:56.789Z")"`;
