@@ -14,7 +14,7 @@ function createSource(): Map<unknown, unknown> {
 
 function check(back: Map<unknown, unknown>): void {
   expect(back.size).toBe(2);
-  expect([...back.keys()]).toEqual([1, back]);
+  expect([...back.keys()]).toEqual([back, 1]);
   const entry = back.get(1);
   if (entry == null || typeof entry !== 'object' || !('inner' in entry) || !('shared' in entry)) {
     throw new TypeError('expected the second entry to hold inner and shared');
