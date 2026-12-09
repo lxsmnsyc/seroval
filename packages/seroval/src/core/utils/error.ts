@@ -26,16 +26,26 @@ export function getErrorConstructor(error: ErrorValue): ErrorConstructorTag {
   return ErrorConstructorTag.Error;
 }
 
+function isAggregateError(error: Error): boolean {
+  return typeof AggregateError !== 'undefined' && error instanceof AggregateError;
+}
+
 export function getErrorOptions(
   error: Error,
   features: number,
 ): Record<string, unknown> | undefined {
   // oxlint-disable-next-line no-unsafe-assignment -- Object.create returns any, and a null-prototype record is intended.
   const options: Record<string, unknown> = Object.create(null);
-  const construct = ERROR_CONSTRUCTOR_STRING[getErrorConstructor(error)];
+  // The name the decoded constructor's prototype gives. `AggregateError` has
+  // no tag, so the plain `Error` tag would hide its own name `'Error'` and
+  // send its default name.
+  const construct = isAggregateError(error)
+    ? 'AggregateError'
+    : ERROR_CONSTRUCTOR_STRING[getErrorConstructor(error)];
   if (error.name !== construct) {
     options.name = error.name;
-  } else if (error.constructor.name !== construct) {
+  } else if (!Object.hasOwn(error, 'name') && error.constructor.name !== construct) {
+    // The name is inherited, so the class name stands in for it.
     options.name = error.constructor.name;
   }
   for (const name of Object.getOwnPropertyNames(error)) {
