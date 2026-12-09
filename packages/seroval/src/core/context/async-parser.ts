@@ -60,6 +60,7 @@ import type {
 import { getErrorOptions } from '../utils/error';
 import promiseToResult from '../utils/promise-to-result';
 import { readArrayBufferView } from '../utils/typed-array';
+import orderNodes from './order-nodes';
 import type { BaseParserContext, BaseParserContextOptions } from './parser';
 import {
   ObjectKind,
@@ -90,11 +91,16 @@ export type AsyncParserContextOptions = BaseParserContextOptions;
 
 export interface AsyncParserContext {
   base: BaseParserContext;
+  // Set when a stream event arrives while another event is still being parsed.
+  // The two parses can then hand a shared value's definition to the later
+  // event, so the finished tree needs `orderNodes`.
+  overlapped: boolean;
 }
 
 export function createAsyncParserContext(options: AsyncParserContextOptions): AsyncParserContext {
   return {
     base: createBaseParserContext(options),
+    overlapped: false,
   };
 }
 
@@ -470,6 +476,9 @@ function parseStreamHandle<T>(
         return;
       }
       markParserRef(this.base, id);
+      if (unparsed > 0) {
+        this.overlapped = true;
+      }
       const slot = sequence.push(NIL) - 1;
       unparsed++;
       if (type !== SerovalNodeType.StreamNext) {
@@ -747,7 +756,11 @@ export async function parseTopAsync(
   const refs = ctx.base.refs;
   const size = refs.size;
   try {
-    return await parseAsync(ctx, 0, current);
+    const node = await parseAsync(ctx, 0, current);
+    if (ctx.overlapped) {
+      orderNodes(node);
+    }
+    return node;
   } catch (error) {
     rollbackRefs(refs, size);
     throw error instanceof SerovalParserError ? error : new SerovalParserError(error);
