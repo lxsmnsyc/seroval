@@ -473,11 +473,24 @@ export function parseMapSentinel(
 
 export function createMapNode(
   id: number,
+  current: Map<unknown, unknown>,
   sentinel: SerovalIndexedValueNode | SerovalSpecialReferenceNode,
   k: SerovalNode[],
   v: SerovalNode[],
 ): SerovalMapNode {
-  return createSerovalNode(SerovalNodeType.Map, id, NIL, NIL, NIL, NIL, { k, v }, NIL, sentinel);
+  return createSerovalNode(
+    SerovalNodeType.Map,
+    id,
+    NIL,
+    NIL,
+    NIL,
+    NIL,
+    { k, v },
+    NIL,
+    sentinel,
+    NIL,
+    getObjectFlag(current),
+  );
 }
 
 export function createPromiseConstructorNode(

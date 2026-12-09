@@ -461,6 +461,8 @@ const FLAG_TARGETS = [
   SerovalBinaryType.Object,
   SerovalBinaryType.NullConstructor,
   SerovalBinaryType.Array,
+  SerovalBinaryType.Map,
+  SerovalBinaryType.Set,
 ];
 
 // ...and only counts pending sub-nodes for these. A Promise must not be in

@@ -398,7 +398,7 @@ function parseMap(
     // The key node of the failing entry is not set yet when its key threw.
     throw addErrorPath(error, i, i in keyNodes ? 'value' : 'key');
   }
-  return createMapNode(id, sentinel, keyNodes, valueNodes);
+  return createMapNode(id, current, sentinel, keyNodes, valueNodes);
 }
 
 function parseSet(
@@ -417,7 +417,7 @@ function parseSet(
   } catch (error) {
     throw addErrorPath(error, i);
   }
-  return createSetNode(id, items);
+  return createSetNode(id, current, items);
 }
 
 /**

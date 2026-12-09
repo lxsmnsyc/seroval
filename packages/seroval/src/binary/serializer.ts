@@ -863,6 +863,7 @@ function serializeMap(ctx: SerializerContext, value: Map<unknown, unknown>) {
     throw addErrorPath(error, i, side);
   }
   serializePending(ctx, id, value.size);
+  serializeObjectFlag(ctx, id, value);
   return id;
 }
 
@@ -880,6 +881,7 @@ function serializeSet(ctx: SerializerContext, value: Set<unknown>) {
     throw addErrorPath(error, i);
   }
   serializePending(ctx, id, value.size);
+  serializeObjectFlag(ctx, id, value);
   return id;
 }
 
