@@ -1340,14 +1340,16 @@ async function deserializePromiseFulfillInner(
   if (ctx.refs.types.get(value) === SerovalBinaryType.Promise) {
     throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.PromiseSuccess);
   }
-  // Read the value without adopting it, then reject thenables before any
-  // `then` method can run.
+  // Read the value without adopting it.
   const resolvingValue = (await getRefAsync(ctx, value)).value;
+  // Same contract as the root: a settled Promise hands over a finished value.
+  await awaitSubtree(ctx, value);
+  // Reject thenables before any `then` method can run. The check runs after
+  // the wait, with no await before the resolver call: a later chunk can
+  // assign `then` to the value while the subtree builds.
   if (isThenable(resolvingValue)) {
     throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.PromiseSuccess);
   }
-  // Same contract as the root: a settled Promise hands over a finished value.
-  await awaitSubtree(ctx, value);
   ctx.settlingPromises.delete(resolver);
   if (success) {
     currentResolver.s(resolvingValue);

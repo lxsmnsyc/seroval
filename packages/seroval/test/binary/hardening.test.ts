@@ -7,6 +7,7 @@ import {
   SerovalMalformedBinaryTypeError,
   type Stream,
   createPlugin,
+  createReference,
   createStream,
 } from '../../src';
 import { roundtrip } from './utils';
@@ -79,6 +80,7 @@ const promiseSuccess = (id: number, value: number) => node(32, u32(id), u32(valu
 const boxedNode = (id: number, value: number): Uint8Array => node(22, u32(id), u32(value));
 const iteratorNode = (id: number, sequence: number) => node(36, u32(id), u32(sequence));
 const pending = (id: number, amount: number) => node(38, u32(id), u32(amount));
+const referenceNode = (id: number, key: number) => node(40, u32(id), u32(key));
 
 function feed(chunks: Uint8Array[]) {
   const errors: unknown[] = [];
@@ -800,5 +802,76 @@ describe('binary typed array subclasses', () => {
     expect(decoded).toBeInstanceOf(Uint8Array);
     expect([...decoded]).toEqual([97, 98, 99]);
     expect(decoded.buffer.byteLength).toBe(3);
+  });
+});
+
+describe('binary decoder promise settlement', () => {
+  // The settled value gets a callable `then` from a node in a later chunk,
+  // after the promise node has already read the value.
+  const referenceCalls: unknown[] = [];
+  createReference('hardening:late-then', (resolve: (value: unknown) => void) => {
+    referenceCalls.push(resolve);
+    // Settle the promise, so a decoder that runs `then` fails the test
+    // instead of leaving it pending.
+    resolve('from late then');
+  });
+
+  function createLateThenChunks(): Uint8Array[] {
+    return [
+      node(
+        preamble(),
+        objectNode(1),
+        stringNode(2, 'then'),
+        stringNode(5, 'hardening:late-then'),
+        referenceNode(4, 5),
+        promiseNode(3),
+        root(3),
+      ),
+      promiseSuccess(3, 1),
+      node(objectAssign(1, 2, 4), pending(1, 1)),
+    ];
+  }
+
+  async function waitTurn(): Promise<void> {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  }
+
+  it('rejects a value that becomes a thenable after it settles a promise (read)', async () => {
+    referenceCalls.length = 0;
+    const chunks = createLateThenChunks();
+    let index = 0;
+    const errors: unknown[] = [];
+    const { value } = await binary.deserialize<Promise<unknown>>({
+      async read() {
+        await waitTurn();
+        return chunks[index++];
+      },
+      onError(error) {
+        errors.push(error);
+      },
+    });
+    await expect(value).rejects.toBeInstanceOf(SerovalMalformedBinaryTypeError);
+    expect(referenceCalls).toHaveLength(0);
+  });
+
+  it('rejects a value that becomes a thenable after it settles a promise (push)', async () => {
+    referenceCalls.length = 0;
+    const payload = binary.createDeserializer({ onError() {} }).open<Promise<unknown>>();
+    const settled = payload.result.then(async (result) => {
+      try {
+        await result.value;
+        return 'resolved';
+      } catch (error) {
+        return error;
+      }
+    });
+    for (const chunk of createLateThenChunks()) {
+      payload.push(chunk);
+      await waitTurn();
+    }
+    expect(await settled).toBeInstanceOf(SerovalMalformedBinaryTypeError);
+    expect(referenceCalls).toHaveLength(0);
   });
 });
