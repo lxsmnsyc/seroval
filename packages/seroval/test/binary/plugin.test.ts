@@ -417,19 +417,26 @@ describe('binary Plugin deserialize that throws', () => {
   async function decodeThrowing(
     // oxlint-disable-next-line no-explicit-any -- Plugin is invariant, so any is needed to hold every plugin.
     plugin: PluginWithBinaryMode<any, any, any>,
+    place: (vector: Vector) => unknown = (vector) => vector,
   ): Promise<unknown> {
-    const handle = startSerialize(new Vector(1, 2), { plugins: [plugin] });
+    const handle = startSerialize(place(new Vector(1, 2)), { plugins: [plugin] });
     handle.done.catch(() => undefined);
+    const reported: unknown[] = [];
     try {
-      await binary.deserialize<Vector>({
+      const { value } = await binary.deserialize<unknown>({
         read: async () => await handle.transport.read(),
         plugins: [plugin],
-        onError() {},
+        onError(error) {
+          reported.push(error);
+        },
       });
+      // A value inside a promise only fails once it is awaited.
+      await value;
     } catch (error) {
       return error;
     }
-    return undefined;
+    // A value in an array fails after the root is handed over.
+    return reported[0];
   }
 
   it('wraps a platform error, as fromJSON does', async () => {
@@ -455,6 +462,49 @@ describe('binary Plugin deserialize that throws', () => {
     const error = await decodeThrowing(plugin);
     expect(error).toBeInstanceOf(SerovalDeserializationError);
     expect(error).toMatchObject({ cause });
+  });
+
+  const PLACES: [string, (vector: Vector) => unknown][] = [
+    ['at the root', (vector) => vector],
+    ['in a promise', async (vector) => await Promise.resolve(vector)],
+    ['in an array', (vector) => [vector]],
+  ];
+
+  describe.each(PLACES)('%s', (_, place) => {
+    it.each([
+      ['a string', 'boom'],
+      ['undefined', undefined],
+      ['null', null],
+    ])('wraps %s that is thrown', async (__, thrown) => {
+      const plugin = createBinaryPlugin<Vector, VectorData>('Vector', isVector, {
+        serialize: (value) => ({ x: value.x, y: value.y }),
+        deserialize() {
+          // oxlint-disable-next-line only-throw-error -- A plugin may throw any value.
+          throw thrown;
+        },
+      });
+      const error = await decodeThrowing(plugin, place);
+      expect(error).toBeInstanceOf(SerovalDeserializationError);
+      expect(error).toMatchObject({ cause: thrown });
+    });
+
+    it('never calls the then of a thenable that is thrown', async () => {
+      const then = vi.fn(() => {
+        throw new Error('then called');
+      });
+      // oxlint-disable-next-line unicorn/no-thenable -- The thenable is the input.
+      const thenable = { then };
+      const plugin = createBinaryPlugin<Vector, VectorData>('Vector', isVector, {
+        serialize: (value) => ({ x: value.x, y: value.y }),
+        deserialize() {
+          // oxlint-disable-next-line only-throw-error -- A plugin may throw any value.
+          throw thenable;
+        },
+      });
+      const error = await decodeThrowing(plugin, place);
+      expect(error).toBeInstanceOf(SerovalDeserializationError);
+      expect(then).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps an error of seroval as it is', async () => {

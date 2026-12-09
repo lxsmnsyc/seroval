@@ -30,7 +30,7 @@ Each function wraps any error it meets in one of three errors, by the step that 
 
 A wrapper takes the code of the seroval error it wraps, so `code` says what went wrong. A wrapper around any other error has the generic code of its step: [SRV014](./errors/SRV014.md), [SRV015](./errors/SRV015.md) or [SRV016](./errors/SRV016.md).
 
-[Binary mode](./binary-mode.md) does not wrap errors. `binary.serialize` and `binary.deserialize` pass the error itself to `onError`, and `binary.deserialize` rejects with it.
+[Binary mode](./binary-mode.md) wraps only an error that a plugin's `deserialize` throws. `binary.deserialize` passes it to `onError` and rejects with it as a `SerovalDeserializationError` ([SRV016](./errors/SRV016.md)), with the original error in `cause`, as `fromJSON` does. A seroval error, such as `SerovalPluginValidationError` or an error for malformed bytes, passes through unchanged. `binary.serialize` passes the error itself to `onError`.
 
 ```js
 import {

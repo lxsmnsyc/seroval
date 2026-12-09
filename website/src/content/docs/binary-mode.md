@@ -149,7 +149,7 @@ If a cleanup throws, the first error goes to `onError`. Calling the function aga
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `read()` | function | required | Returns a promise for the next chunk, or for `undefined` at the end of the input. |
-| `onError(error)` | function | required | Runs when the input is invalid or a value cannot be rebuilt. It receives the error itself, such as the error a plugin's `deserialize` threw, not a `SerovalDeserializationError`. |
+| `onError(error)` | function | required | Runs when the input is invalid or a value cannot be rebuilt. It receives a seroval error. An error that a plugin's `deserialize` throws arrives as a `SerovalDeserializationError` with the original error in `cause`. A seroval error that a plugin throws arrives unchanged. |
 | `refs` | `ReferenceMap` | a new map | The map from `binary.createReferenceMap()`. Share one to [resolve references between payloads](#sharing-references-between-payloads). |
 | `plugins` | `Plugin[]` | none | Plugins for extra types. They need the same tags as the sender's. |
 | `disabledFeatures` | `number` | `0` | Feature flags to reject. |
@@ -278,7 +278,7 @@ const { value } = await payload.result;
 | `result` | A promise for `{ value, pending }`, as `binary.deserialize` returns. |
 | `pending` | The promises and streams of the payload that have not settled or ended yet. |
 
-The session has `open(options?)`, `pending` across the payloads that have not ended, and `abort(reason)`, which aborts every payload that has not ended and makes later calls to `open` throw a `SerovalAbortedError`. The session forgets a payload once it ends or aborts. An error that stops a payload after `push` or `end` returned, such as a plugin whose `deserialize` fails, aborts the payload and goes to `onError`. Pass `{ onError }` to `open` to receive the errors of one payload instead.
+The session has `open(options?)`, `pending` across the payloads that have not ended, and `abort(reason)`, which aborts every payload that has not ended and makes later calls to `open` throw a `SerovalAbortedError`. The session forgets a payload once it ends or aborts. An error that stops a payload after `push` or `end` returned, such as a plugin whose `deserialize` fails, aborts the payload and goes to `onError`. The plugin's error arrives as a `SerovalDeserializationError` with the original error in `cause`. Pass `{ onError }` to `open` to receive the errors of one payload instead.
 
 When a value fails, the serializer sends the nodes it wrote before it calls `onError`. A later payload can then refer to them, even though the value that sent them failed.
 

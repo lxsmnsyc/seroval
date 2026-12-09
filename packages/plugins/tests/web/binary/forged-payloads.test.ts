@@ -1,4 +1,4 @@
-import { SerovalError } from 'seroval';
+import { SerovalError, createStream } from 'seroval';
 import * as binary from 'seroval/binary';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -51,22 +51,24 @@ afterAll(() => {
 // oxlint-disable-next-line typescript/no-explicit-any -- The plugins differ in the type they handle.
 type AnyPlugin = any;
 
-const PLUGINS: AnyPlugin[] = [
-  AbortSignalPlugin,
-  BlobPlugin,
-  CustomEventPlugin,
-  DOMExceptionPlugin,
-  EventPlugin,
-  FilePlugin,
-  FormDataPlugin,
-  HeadersPlugin,
-  ImageDataPlugin,
-  ReadableStreamPlugin,
-  RequestPlugin,
-  ResponsePlugin,
-  URLPlugin,
-  URLSearchParamsPlugin,
-];
+const PLUGINS_BY_TAG = new Map<string, AnyPlugin>([
+  [AbortSignalPlugin.tag, AbortSignalPlugin],
+  [BlobPlugin.tag, BlobPlugin],
+  [CustomEventPlugin.tag, CustomEventPlugin],
+  [DOMExceptionPlugin.tag, DOMExceptionPlugin],
+  [EventPlugin.tag, EventPlugin],
+  [FilePlugin.tag, FilePlugin],
+  [FormDataPlugin.tag, FormDataPlugin],
+  [HeadersPlugin.tag, HeadersPlugin],
+  [ImageDataPlugin.tag, ImageDataPlugin],
+  [ReadableStreamPlugin.tag, ReadableStreamPlugin],
+  [RequestPlugin.tag, RequestPlugin],
+  [ResponsePlugin.tag, ResponsePlugin],
+  [URLPlugin.tag, URLPlugin],
+  [URLSearchParamsPlugin.tag, URLSearchParamsPlugin],
+]);
+
+const PLUGINS: AnyPlugin[] = [...PLUGINS_BY_TAG.values()];
 
 // The fields that each plugin reads from its payload.
 const FIELDS: [tag: string, fields: string[]][] = [
@@ -105,7 +107,7 @@ const JSON_VALUES: [string, unknown][] = [
 ];
 
 // Writes `data` under `tag` as a hostile encoder would.
-function forge(tag: string, data: unknown): Uint8Array[] {
+async function forge(tag: string, data: unknown): Promise<Uint8Array[]> {
   const sentinel = {};
   const forged: AnyPlugin = {
     tag,
@@ -116,16 +118,25 @@ function forge(tag: string, data: unknown): Uint8Array[] {
     binary: { serialize: () => data, deserialize: () => undefined },
   };
   const chunks: Uint8Array[] = [];
-  binary.serialize(sentinel, {
-    refs: new Map(),
-    plugins: [forged],
-    onSerialize(bytes) {
-      chunks.push(bytes.slice());
-    },
-    onDone() {},
-    onError(error) {
-      throw error;
-    },
+  // The other plugins write the values inside the payload.
+  const writers: AnyPlugin[] = [];
+  writers.push(forged);
+  for (const [pluginTag, plugin] of PLUGINS_BY_TAG) {
+    if (pluginTag !== tag) {
+      writers.push(plugin);
+    }
+  }
+  // A promise in the payload is only written once it settles.
+  await new Promise<void>((resolve, reject) => {
+    binary.serialize(sentinel, {
+      refs: new Map(),
+      plugins: writers,
+      onSerialize(bytes) {
+        chunks.push(bytes.slice());
+      },
+      onDone: resolve,
+      onError: reject,
+    });
   });
   return chunks;
 }
@@ -215,11 +226,19 @@ function writePayload(
   return [plugin.tag, Object.assign({}, data)];
 }
 
+function createClosedStream(): unknown {
+  const stream = createStream();
+  stream.next(1);
+  stream.return(undefined);
+  return stream;
+}
+
 // A real payload for each plugin, so each field can be replaced alone.
 function createBases(): [tag: string, data: Record<string, unknown>][] {
   return [
     writePayload(AbortSignalPlugin, AbortSignal.abort('r')),
-    writePayload(AbortSignalPlugin, new AbortController().signal),
+    // A signal that is not aborted sends a promise that never settles.
+    ['seroval-plugins/web/AbortSignal', { controller: Promise.resolve('r') }],
     writePayload(BlobPlugin, new Blob(['a'])),
     writePayload(CustomEventPlugin, new CustomEvent('a')),
     writePayload(DOMExceptionPlugin, new DOMException('a', 'b')),
@@ -228,6 +247,7 @@ function createBases(): [tag: string, data: Record<string, unknown>][] {
     writePayload(FormDataPlugin, new FormData()),
     writePayload(HeadersPlugin, new Headers({ a: 'b' })),
     writePayload(ImageDataPlugin, new StubImageData(new Uint8ClampedArray(4), 1, 1)),
+    [ReadableStreamPlugin.tag, { stream: createClosedStream() }],
     writePayload(RequestPlugin, new Request('http://a.test/')),
     writePayload(ResponsePlugin, new Response('a')),
     writePayload(URLPlugin, new URL('http://a.test/')),
@@ -258,9 +278,19 @@ function createFieldCases(): [name: string, tag: string, data: unknown][] {
   return cases;
 }
 
+describe('real plugin payloads in binary mode', () => {
+  // The refusals below mean something only if the payload they start from decodes.
+  it.each(createBases().map(([tag, data]) => [tag, tag, data] as const))(
+    '%s decodes unchanged',
+    async (_, tag, data) => {
+      expect(await decode(await forge(tag, data))).toBeUndefined();
+    },
+  );
+});
+
 describe('forged fields of a real plugin payload in binary mode', () => {
   it.each(createFieldCases())('%s', async (_, tag, data) => {
-    const error = await decode(forge(tag, data));
+    const error = await decode(await forge(tag, data));
     if (error !== undefined) {
       expect(error, describeError(error)).toBeInstanceOf(SerovalError);
     }
@@ -269,7 +299,7 @@ describe('forged fields of a real plugin payload in binary mode', () => {
 
 describe('forged plugin payloads in binary mode', () => {
   it.each(createCases())('%s', async (_, tag, data) => {
-    const error = await decode(forge(tag, data));
+    const error = await decode(await forge(tag, data));
     // A payload may be one the plugin accepts. Any refusal is a SerovalError.
     if (error !== undefined) {
       expect(error, describeError(error)).toBeInstanceOf(SerovalError);

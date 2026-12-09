@@ -305,7 +305,7 @@ describe('binary deserializer session', () => {
       1,
     );
     // A plugin's own error is wrapped, with the original as its cause.
-    const wrapped = expect.objectContaining({ cause: failure });
+    const wrapped: unknown = expect.objectContaining({ cause: failure });
     await expect(payload.result).rejects.toBeInstanceOf(SerovalDeserializationError);
     await expect(payload.result).rejects.toEqual(wrapped);
     expect(onError).toHaveBeenCalledWith(wrapped);
