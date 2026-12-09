@@ -655,13 +655,13 @@ function serializeProperty(
   if (typeof key === 'string') {
     const kind = getKeyKind(key);
     let serializedKey: string;
-    if (key !== '__proto__') {
-      serializedKey = kind === KeyKind.Quoted ? '"' + key + '"' : key;
-    } else {
+    if (key === '__proto__') {
       // `__proto__` as an identifier or string key in an object literal is the
       // prototype setter, not an own property; use a computed key so the
       // round-trip preserves it as an actual own property.
       serializedKey = '["' + key + '"]';
+    } else {
+      serializedKey = kind === KeyKind.Quoted ? '"' + key + '"' : key;
     }
     if (isIndexedValueInStack(ctx.base, val)) {
       const refParam = getRefParam(ctx, (val as SerovalIndexedValueNode).i);
@@ -727,16 +727,26 @@ function serializeStringKeyAssignment(
   mainAssignments: Assignment[],
   key: string,
   value: SerovalNode,
+  hasLaterKey: boolean,
 ): void {
   const base = ctx.base;
   const serialized = serialize(ctx, value);
   const parentAssignment = base.assignments;
+  const kind = getKeyKind(key);
   // A value that references a parent must wait for the parent to exist,
   // so it stays in the outer assignment list.
-  if (!isIndexedValueInStack(base, value)) {
+  if (isIndexedValueInStack(base, value)) {
+    if (hasLaterKey) {
+      // The key is created with a placeholder in its place, so it keeps its
+      // place among the keys that the main list creates after it.
+      base.assignments = mainAssignments;
+      createKeyAssign(ctx, source.i, kind, key, '0');
+      base.assignments = parentAssignment;
+    }
+  } else {
     base.assignments = mainAssignments;
   }
-  createKeyAssign(ctx, source.i, getKeyKind(key), key, serialized);
+  createKeyAssign(ctx, source.i, kind, key, serialized);
   base.assignments = parentAssignment;
 }
 
@@ -760,9 +770,10 @@ function serializeAssignment(
   mainAssignments: Assignment[],
   key: SerovalObjectRecordKey,
   value: SerovalNode,
+  hasLaterKey: boolean,
 ): void {
   if (typeof key === 'string') {
-    serializeStringKeyAssignment(ctx, source, mainAssignments, key, value);
+    serializeStringKeyAssignment(ctx, source, mainAssignments, key, value, hasLaterKey);
   } else {
     const base = ctx.base;
     const parent = base.stack;
@@ -787,8 +798,13 @@ function serializeAssignments(
     const mainAssignments: Assignment[] = [];
     const values = node.v;
     ctx.base.stack.push(source.i);
+    // Find the last key that the main list creates
+    let last = len - 1;
+    while (last > 0 && isStringKeyInStack(ctx.base, keys[last], values[last])) {
+      last--;
+    }
     for (let i = 0; i < len; i++) {
-      serializeAssignment(ctx, source, mainAssignments, keys[i], values[i]);
+      serializeAssignment(ctx, source, mainAssignments, keys[i], values[i], i < last);
     }
     ctx.base.stack.pop();
     // These assignments hold the serialized values themselves, not references.
@@ -1019,19 +1035,13 @@ function serializeView(
   } else {
     construct = TYPED_ARRAY_CONSTRUCTOR_STRING[node.s];
   }
-  return (
-    'new ' +
-    construct +
-    '(' +
-    serialize(ctx, node.f) +
-    ',' +
+  return 'new ' + construct + '(' + serialize(ctx, node.f) + ',' +
     // oxlint-disable-next-line no-unnecessary-type-conversion -- `compileJSON` nodes can hold any value here.
     +node.b +
     ',' +
     // oxlint-disable-next-line no-unnecessary-type-conversion -- Same as above.
     +node.l +
-    ')'
-  );
+    ')';
 }
 
 function serializeAggregateError(ctx: SerializerContext, node: SerovalAggregateErrorNode): string {
