@@ -95,16 +95,16 @@ export interface AsyncParserContext {
   // event, so the finished tree may need `orderNodes`. It does only if some
   // value is shared (`base.sharedRefs`).
   overlapped: boolean;
-  // The nodes each plugin got back from its `parse` calls, in call order,
-  // by the info object the plugin returned. `orderNodes` reads them.
-  pluginNodes: WeakMap<object, SerovalNode[]>;
+  // The nodes plugins got back from their `parse` calls. `orderNodes` finds
+  // them by identity in a plugin payload.
+  pluginNodes: WeakSet<object>;
 }
 
 export function createAsyncParserContext(options: AsyncParserContextOptions): AsyncParserContext {
   return {
     base: createBaseParserContext(options),
     overlapped: false,
-    pluginNodes: new WeakMap(),
+    pluginNodes: new WeakSet(),
   };
 }
 
@@ -388,20 +388,17 @@ async function parseSet(
 }
 
 /**
- * Keeps the node a plugin gets back from its context, in call order, without
- * delaying the promise the plugin awaits.
+ * Keeps the node a plugin gets back from its context, without delaying the
+ * promise the plugin awaits.
  */
 // oxlint-disable-next-line promise-function-async -- An async function would delay the promise.
 function recordParsedNode(
-  parsed: SerovalNode[],
+  nodes: WeakSet<object>,
   result: Promise<SerovalNode>,
 ): Promise<SerovalNode> {
-  const slot = parsed.push(UNDEFINED_NODE) - 1;
-  result
-    .then((node) => {
-      parsed[slot] = node;
-    })
-    .catch(ignoreRejection);
+  result.then((node) => {
+    nodes.add(node);
+  }, ignoreRejection);
   return result;
 }
 
@@ -417,28 +414,23 @@ async function parsePlugin(
     for (let i = 0, len = currentPlugins.length; i < len; i++) {
       const plugin = currentPlugins[i];
       if (plugin.parse.async && plugin.test(current)) {
-        const parsed: SerovalNode[] = [];
         // oxlint-disable-next-line no-unsafe-assignment -- Plugin info is any because plugins are stored as Plugin<any, any>.
         const info = await plugin.parse.async(
           current,
           {
             parse: (value): Promise<SerovalNode> =>
-              recordParsedNode(parsed, parseAsync(ctx, depth, value)),
+              recordParsedNode(ctx.pluginNodes, parseAsync(ctx, depth, value)),
             parseStreamSource(source): Promise<SerovalNode> {
               if (depth >= ctx.base.depthLimit) {
                 throw new SerovalDepthLimitError(ctx.base.depthLimit);
               }
-              return recordParsedNode(parsed, parseAsyncIterable(ctx, depth + 1, source));
+              return recordParsedNode(ctx.pluginNodes, parseAsyncIterable(ctx, depth + 1, source));
             },
           },
           {
             id,
           },
         );
-        if (typeof info === 'object' && info !== null) {
-          // oxlint-disable-next-line no-unsafe-argument -- Plugin info is any because plugins are stored as Plugin<any, any>.
-          ctx.pluginNodes.set(info, parsed);
-        }
         // oxlint-disable-next-line no-unsafe-argument -- Same as above.
         return createPluginNode(id, plugin.tag, info);
       }

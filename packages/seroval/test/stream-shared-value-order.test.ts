@@ -1,6 +1,7 @@
 import { assert, describe, expect, it } from 'vitest';
 import {
   type Plugin,
+  type PluginInfo,
   type SerovalNode,
   type Stream,
   createPlugin,
@@ -349,7 +350,7 @@ class Box {
 }
 
 class Nothing {
-  readonly kind = 'nothing';
+  readonly n = 1;
 }
 
 type BoxInfo = { inner: SerovalNode; meta: SerovalNode };
@@ -385,7 +386,7 @@ const NothingPlugin = createPlugin<Nothing, BoxInfo>({
     },
   },
   serialize: () => '{n:1}',
-  deserialize: () => ({ n: 1 }),
+  deserialize: () => new Nothing(),
 });
 
 class Wrap {
@@ -499,5 +500,181 @@ describe('a definition moved below the depth limit', () => {
     }
     assert(Array.isArray(wrapper));
     expect(wrapper[0]).toBe(readField(seen[1], 'b'));
+  });
+});
+
+class Items {
+  constructor(public readonly v: unknown) {}
+}
+
+function readItems(info: unknown): SerovalNode[] {
+  assert(isRecord(info));
+  const items: unknown = info.items;
+  assert(Array.isArray(items));
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The plugin put nodes in it.
+  return items as SerovalNode[];
+}
+
+// The nodes sit in arrays and objects below the payload.
+const ItemsPlugin = createPlugin<Items, PluginInfo>({
+  tag: 'Items',
+  test: (value) => value instanceof Items,
+  parse: {
+    async async(value, ctx) {
+      const node = await ctx.parse(value.v);
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Nested nodes do not fit the type.
+      return { items: [{ deep: [node] }] } as unknown as PluginInfo;
+    },
+  },
+  serialize: (info, ctx) => {
+    const [entry] = readItems(info);
+    return '{v:' + ctx.serialize(readDeep(entry)) + '}';
+  },
+  deserialize: (info, ctx) => {
+    const [entry] = readItems(info);
+    return { v: ctx.deserialize(readDeep(entry)) };
+  },
+});
+
+function readDeep(entry: unknown): SerovalNode {
+  assert(isRecord(entry));
+  const deep: unknown = entry.deep;
+  assert(Array.isArray(deep));
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The plugin put a node in it.
+  return deep[0] as SerovalNode;
+}
+
+describe('a plugin payload with nested nodes', () => {
+  for (const [mode, decode] of Object.entries(createModes([ItemsPlugin]))) {
+    it(`finds a node in an array in an object (${mode})`, async () => {
+      const shared = { s: 1 };
+      const stream = createStream<unknown>();
+      stream.next({ pad: later(1, 10), w: new Items(shared) });
+      stream.return({ b: shared });
+      const seen = await collectEvents(await decode(stream));
+      const held = readField(readField(seen[0], 'w'), 'v');
+      expect(held).toEqual({ s: 1 });
+      expect(held).toBe(readField(seen[1], 'b'));
+    });
+  }
+});
+
+function isIterable(value: unknown): value is Iterable<unknown> {
+  return isRecord(value) && Symbol.iterator in value;
+}
+
+describe('a cycle through a moved definition', () => {
+  const CASES: Record<string, (shared: Record<string, unknown>) => unknown> = {
+    'an Error cause': (shared) => {
+      const error = new Error('boom', { cause: shared });
+      shared.link = error;
+      return error;
+    },
+    'an AggregateError list': (shared) => {
+      const error = new AggregateError([shared], 'many');
+      shared.link = error;
+      return error;
+    },
+    // oxlint-disable-next-line promise-function-async -- The case holds the promise itself.
+    'a promise result': (shared) => {
+      const promise = Promise.resolve(shared);
+      shared.link = promise;
+      return promise;
+    },
+    'an iterable': (shared) => {
+      const iterable = {
+        *[Symbol.iterator]() {
+          yield shared;
+        },
+      };
+      shared.link = iterable;
+      return iterable;
+    },
+  };
+
+  for (const [mode, decode] of Object.entries(MODES)) {
+    for (const [name, link] of Object.entries(CASES)) {
+      it(`keeps ${name} (${mode})`, async () => {
+        const shared: Record<string, unknown> = { s: 1 };
+        const held = link(shared);
+        const stream = createStream<unknown>();
+        stream.next({ pad: later(1, 10), held });
+        stream.return({ b: shared });
+        const seen = await collectEvents(await decode(stream));
+        const target = readField(seen[1], 'b');
+        const first = readField(seen[0], 'held');
+        expect(readField(target, 'link')).toBe(first);
+        let back: unknown;
+        if (first instanceof Error) {
+          const errors: unknown[] = first instanceof AggregateError ? first.errors : [first.cause];
+          back = errors.at(0);
+        } else if (first instanceof Promise) {
+          const settled: unknown = await first;
+          back = settled;
+        } else {
+          assert(isIterable(first));
+          back = [...first].at(0);
+        }
+        expect(back).toBe(target);
+      });
+    }
+
+    it(`moves a boxed value (${mode})`, async () => {
+      const shared: unknown = Object(5);
+      const stream = createStream<unknown>();
+      stream.next({ pad: later(1, 10), a: [shared] });
+      stream.return({ b: shared });
+      const seen = await collectEvents(await decode(stream));
+      const a = readField(seen[0], 'a');
+      assert(Array.isArray(a));
+      const boxed: unknown = a[0];
+      expect(boxed).toBe(readField(seen[1], 'b'));
+      expect(boxed).toBeInstanceOf(Number);
+    });
+  }
+});
+
+describe('the depth limit boundary', () => {
+  const LIMIT = 200;
+
+  function createChainSource(depth: number): Stream<unknown> {
+    let chain: unknown = { leaf: 1 };
+    for (let i = 0; i < depth; i++) {
+      chain = { next: chain };
+    }
+    let wrapper: unknown = [chain];
+    for (let i = 0; i < depth; i++) {
+      wrapper = [wrapper];
+    }
+    const stream = createStream<unknown>();
+    stream.next([later(1, 5), wrapper]);
+    stream.return({ b: chain });
+    return stream;
+  }
+
+  it('rejects at the serializer exactly where the deserializer would', async () => {
+    let failing = 0;
+    for (let depth = 1; depth < LIMIT && failing === 0; depth++) {
+      const outcome = await toJSONAsync(
+        { s: createChainSource(depth) },
+        { depthLimit: LIMIT },
+      ).then(
+        () => 'ok',
+        () => 'depth',
+      );
+      if (outcome === 'depth') {
+        failing = depth;
+      }
+    }
+    // Both halves of the moved tree count, so it fails near half the limit.
+    expect(failing).toBeGreaterThan(1);
+    expect(failing).toBeLessThan(LIMIT / 2 + 10);
+    // One level less decodes with the same limit.
+    const fits = await toJSONAsync({ s: createChainSource(failing - 1) }, { depthLimit: 5000 });
+    const seen = await collectEvents(fromJSON<Root>(fits, { depthLimit: LIMIT }).s);
+    expect(readField(readField(seen[1], 'b'), 'next')).toBeDefined();
+    // The failing one is rejected by the deserializer too.
+    const tooDeep = await toJSONAsync({ s: createChainSource(failing) }, { depthLimit: 5000 });
+    expect(() => fromJSON<Root>(tooDeep, { depthLimit: LIMIT })).toThrow(/depth limit/i);
   });
 });

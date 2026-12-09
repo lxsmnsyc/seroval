@@ -16,7 +16,7 @@ interface OrderState {
   // Ids whose definition the second walk has already passed, in output order.
   seen: Set<number>;
   defs: Map<number, DefinitionSlot>;
-  pluginNodes: WeakMap<object, SerovalNode[]>;
+  pluginNodes: WeakSet<object>;
   depthLimit: number;
   // Greater than 0 while the walk is inside a definition it moved.
   moving: number;
@@ -81,36 +81,62 @@ function visitMapEntries(state: OrderState, entries: NodeRecord, depth: number):
   }
 }
 
+function isPlainContainer(value: unknown): value is object {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    return true;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function visitPayload(
+  state: OrderState,
+  container: object,
+  depth: number,
+  guard: Set<object>,
+): void {
+  guard.add(container);
+  const holder = asHolder(container);
+  for (const key of Object.keys(container)) {
+    // A getter is user code, so only own data properties are read.
+    const descriptor = Object.getOwnPropertyDescriptor(container, key);
+    if (!descriptor || !('value' in descriptor)) {
+      continue;
+    }
+    const value: unknown = descriptor.value;
+    if (typeof value !== 'object' || value === null) {
+      continue;
+    }
+    if (state.pluginNodes.has(value)) {
+      visitSlot(state, holder, key, depth);
+    } else if (isPlainContainer(value) && !guard.has(value)) {
+      visitPayload(state, value, depth, guard);
+    }
+  }
+}
+
 /**
  * The nodes of a plugin payload are the ones the plugin got back from its
- * parse context, found by identity: either the payload itself or one of its
- * fields. Anything else in the payload is plugin data, even when it looks like
- * a node. The order is the order of the parse calls. A plugin whose
- * `serialize` writes its fields in another order than it parsed them can still
- * meet a reference first.
+ * parse context, found by identity: the payload itself, or a value in it. The
+ * walk goes through plain objects and arrays, reads no getter, and meets the
+ * nodes in key order. Anything else in the payload is plugin data, even when
+ * it looks like a node. Two limits: a plugin that copies a node, such as
+ * `{ ...node }`, hides it from the walk; and a plugin whose `serialize` writes
+ * its fields in another order than the key order can still meet a reference
+ * first.
  */
 function visitPlugin(state: OrderState, node: SerovalPluginNode, depth: number): void {
   const info: unknown = node.s;
   if (typeof info !== 'object' || info === null) {
     return;
   }
-  const parsed = state.pluginNodes.get(info);
-  if (!parsed) {
-    return;
-  }
-  const holder = asHolder(info);
-  const keys = Object.keys(info);
-  for (const child of parsed) {
-    if (child === info) {
-      visitSlot(state, asHolder(node), 's', depth);
-      continue;
-    }
-    for (const key of keys) {
-      if (holder[key] === child) {
-        visitSlot(state, holder, key, depth);
-        break;
-      }
-    }
+  if (state.pluginNodes.has(info)) {
+    visitSlot(state, asHolder(node), 's', depth);
+  } else if (isPlainContainer(info)) {
+    visitPayload(state, info, depth, new Set());
   }
 }
 
@@ -238,7 +264,7 @@ function visitSlot(state: OrderState, holder: Holder, key: string | number, dept
  */
 export default function orderNodes(
   root: SerovalNode,
-  pluginNodes: WeakMap<object, SerovalNode[]>,
+  pluginNodes: WeakSet<object>,
   depthLimit: number,
 ): void {
   const state: OrderState = {
