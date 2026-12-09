@@ -24,6 +24,7 @@ import {
 import { FUZZ_PARAMETERS, REFERENCES, valueArb } from './arbitraries';
 import { SerovalNodeType } from '../../src/core/constants';
 import { createArrayNode, createIndexedValueNode } from '../../src/core/base-primitives';
+import { mutate, mutationsArb } from './mutations';
 import { asyncRootArb, buildAsyncValue } from './async-values';
 import { settleWithin } from './binary';
 import { isExpectedError, snapshotPrototypes } from './safety';
@@ -43,91 +44,6 @@ const EXPECTED_ERRORS = [
   SerovalUnsupportedNodeError,
   SerovalUnsupportedTypeError,
 ];
-
-const NODE_FIELDS = ['t', 'i', 's', 'c', 'm', 'p', 'e', 'a', 'f', 'b', 'o', 'l', 'k', 'v'];
-
-// Values an attacker would try in a node field.
-const hostileArb = fc.oneof(
-  fc.jsonValue({ maxDepth: 2 }),
-  fc.integer({ min: -2, max: 64 }),
-  fc.constantFrom(
-    -1,
-    0.5,
-    2 ** 31,
-    2 ** 32,
-    2 ** 53,
-    1e308,
-    'Infinity',
-    'NaN',
-    '__proto__',
-    'constructor',
-    'prototype',
-    'then',
-    { length: 1e9 },
-    { __proto__: null },
-    [0],
-    [null],
-  ),
-);
-
-interface Mutation {
-  target: number;
-  field: string;
-  // `reuse` puts another object of the same tree in the field, so the mutation
-  // can forge shared references and cycles.
-  value:
-    | { kind: 'hostile'; value: unknown }
-    | { kind: 'reuse'; index: number }
-    | { kind: 'delete' };
-}
-
-const mutationArb: fc.Arbitrary<Mutation> = fc.record({
-  target: fc.nat(),
-  field: fc.oneof(
-    { weight: 4, arbitrary: fc.constantFrom(...NODE_FIELDS) },
-    { weight: 1, arbitrary: fc.nat({ max: 8 }).map(String) },
-  ),
-  value: fc.oneof(
-    { weight: 4, arbitrary: hostileArb.map((value) => ({ kind: 'hostile' as const, value })) },
-    { weight: 1, arbitrary: fc.nat().map((index) => ({ kind: 'reuse' as const, index })) },
-    { weight: 1, arbitrary: fc.constant({ kind: 'delete' as const }) },
-  ),
-});
-
-const mutationsArb = fc.array(mutationArb, { minLength: 1, maxLength: 6 });
-
-function collectObjects(value: unknown, result: object[]): void {
-  if (typeof value !== 'object' || value === null) {
-    return;
-  }
-  result.push(value);
-  for (const key of Object.keys(value)) {
-    collectObjects((value as Record<string, unknown>)[key], result);
-  }
-}
-
-function mutate(root: unknown, mutations: Mutation[]): void {
-  // Collect the objects first, so forged cycles do not loop the walk.
-  const objects: object[] = [];
-  collectObjects(root, objects);
-  for (const mutation of mutations) {
-    const target = objects[mutation.target % objects.length] as Record<string, unknown>;
-    if (mutation.value.kind === 'delete') {
-      Reflect.deleteProperty(target, mutation.field);
-    } else {
-      const value =
-        mutation.value.kind === 'reuse'
-          ? objects[mutation.value.index % objects.length]
-          : structuredClone(mutation.value.value);
-      Object.defineProperty(target, mutation.field, {
-        value,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
-    }
-  }
-}
 
 function expectSafeDecode(decode: () => unknown): void {
   const before = snapshotPrototypes();

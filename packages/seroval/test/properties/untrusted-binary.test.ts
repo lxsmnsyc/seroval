@@ -19,6 +19,7 @@ import {
 } from '../../src';
 import { FUZZ_PARAMETERS, isAdoptedValue, valueArb } from './arbitraries';
 import { cutsArb, decode, encode, split } from './binary';
+import { byteMutationsArb, join, mutateBytes } from './mutations';
 import { isExpectedError, snapshotPrototypes } from './safety';
 
 // The binary `deserialize` must withstand untrusted bytes. See `safety.ts` for
@@ -44,107 +45,6 @@ const EXPECTED_ERRORS = [
 const DECODE_TIMEOUT = 5000;
 
 const promisedValueArb = valueArb.filter((value) => !isAdoptedValue(value));
-
-type Mutation =
-  | { kind: 'set'; at: number; byte: number }
-  | { kind: 'insert'; at: number; bytes: Uint8Array }
-  | { kind: 'delete'; at: number; length: number }
-  | { kind: 'duplicate'; at: number; length: number; to: number }
-  | { kind: 'truncate'; at: number };
-
-// Bytes that decode as extreme lengths, counts and ids.
-const hostileByteArb = fc.oneof(
-  fc.integer({ min: 0, max: 255 }),
-  fc.constantFrom(0x00, 0x01, 0x7f, 0x80, 0xff),
-);
-
-const positionArb = fc.double({ min: 0, max: 1, noNaN: true });
-
-const mutationArb: fc.Arbitrary<Mutation> = fc.oneof(
-  {
-    weight: 4,
-    arbitrary: fc.record({
-      kind: fc.constant('set' as const),
-      at: positionArb,
-      byte: hostileByteArb,
-    }),
-  },
-  {
-    weight: 2,
-    arbitrary: fc.record({
-      kind: fc.constant('insert' as const),
-      at: positionArb,
-      bytes: fc.uint8Array({ minLength: 1, maxLength: 8 }),
-    }),
-  },
-  {
-    weight: 2,
-    arbitrary: fc.record({
-      kind: fc.constant('delete' as const),
-      at: positionArb,
-      length: fc.integer({ min: 1, max: 8 }),
-    }),
-  },
-  {
-    weight: 1,
-    arbitrary: fc.record({
-      kind: fc.constant('duplicate' as const),
-      at: positionArb,
-      length: fc.integer({ min: 1, max: 32 }),
-      to: positionArb,
-    }),
-  },
-  { weight: 1, arbitrary: fc.record({ kind: fc.constant('truncate' as const), at: positionArb }) },
-);
-
-const mutationsArb = fc.array(mutationArb, { minLength: 1, maxLength: 6 });
-
-function join(...parts: Uint8Array[]): Uint8Array {
-  let length = 0;
-  for (const part of parts) {
-    length += part.length;
-  }
-  const result = new Uint8Array(length);
-  let offset = 0;
-  for (const part of parts) {
-    result.set(part, offset);
-    offset += part.length;
-  }
-  return result;
-}
-
-function mutate(source: Uint8Array, mutations: Mutation[]): Uint8Array {
-  let bytes = source;
-  for (const mutation of mutations) {
-    const at = Math.floor(mutation.at * bytes.length);
-    switch (mutation.kind) {
-      case 'set':
-        if (at < bytes.length) {
-          bytes = bytes.slice();
-          bytes[at] = mutation.byte;
-        }
-        break;
-      case 'insert':
-        bytes = join(bytes.subarray(0, at), mutation.bytes, bytes.subarray(at));
-        break;
-      case 'delete':
-        bytes = join(bytes.subarray(0, at), bytes.subarray(at + mutation.length));
-        break;
-      case 'duplicate': {
-        // Copies a run of bytes elsewhere, so whole nodes repeat, which
-        // redeclares ids and replays operations.
-        const run = bytes.slice(at, at + mutation.length);
-        const to = Math.floor(mutation.to * bytes.length);
-        bytes = join(bytes.subarray(0, to), run, bytes.subarray(to));
-        break;
-      }
-      case 'truncate':
-        bytes = bytes.slice(0, at);
-        break;
-    }
-  }
-  return bytes;
-}
 
 let unhandled: unknown[] = [];
 
@@ -212,8 +112,8 @@ async function expectSafeDecode(chunks: Uint8Array[]): Promise<void> {
 describe('untrusted binary', () => {
   it('mutated serialize output', async () => {
     await fc.assert(
-      fc.asyncProperty(valueArb, mutationsArb, cutsArb, async (value, mutations, cuts) => {
-        const bytes = mutate(await encode(value), mutations);
+      fc.asyncProperty(valueArb, byteMutationsArb, cutsArb, async (value, mutations, cuts) => {
+        const bytes = mutateBytes(await encode(value), mutations);
         await expectSafeDecode(split(bytes, cuts));
       }),
       FUZZ_PARAMETERS,
@@ -223,10 +123,15 @@ describe('untrusted binary', () => {
   it('mutated serialize output with a promise', async () => {
     await fc.assert(
       // `resolve` adopts a thenable, so a promise never holds one.
-      fc.asyncProperty(promisedValueArb, mutationsArb, cutsArb, async (value, mutations, cuts) => {
-        const bytes = mutate(await encode({ value: Promise.resolve(value) }), mutations);
-        await expectSafeDecode(split(bytes, cuts));
-      }),
+      fc.asyncProperty(
+        promisedValueArb,
+        byteMutationsArb,
+        cutsArb,
+        async (value, mutations, cuts) => {
+          const bytes = mutateBytes(await encode({ value: Promise.resolve(value) }), mutations);
+          await expectSafeDecode(split(bytes, cuts));
+        },
+      ),
       FUZZ_PARAMETERS,
     );
   });

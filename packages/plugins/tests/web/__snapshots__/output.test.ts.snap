@@ -1,0 +1,238 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`output of the plugins > crossSerialize AbortSignal, aborted 1`] = `"$R[0]=AbortSignal.abort("aborted!")"`;
+
+exports[`output of the plugins > crossSerialize AbortSignal, aborted with a scope 1`] = `"($R=>$R[0]=AbortSignal.abort("aborted!"))($R["example"])"`;
+
+exports[`output of the plugins > crossSerialize AbortSignal, pending 1`] = `"$R[0]=(new AbortController).signal"`;
+
+exports[`output of the plugins > crossSerialize AbortSignal, pending with a scope 1`] = `"($R=>$R[0]=(new AbortController).signal)($R["example"])"`;
+
+exports[`output of the plugins > crossSerialize CustomEvent 1`] = `"$R[0]=new CustomEvent("custom",$R[1]={detail:$R[2]={a:1},bubbles:!0,cancelable:!1,composed:!1})"`;
+
+exports[`output of the plugins > crossSerialize CustomEvent with a scope 1`] = `"($R=>$R[0]=new CustomEvent("custom",$R[1]={detail:$R[2]={a:1},bubbles:!0,cancelable:!1,composed:!1}))($R["example"])"`;
+
+exports[`output of the plugins > crossSerialize DOMException 1`] = `"$R[0]=new DOMException("message","AbortError")"`;
+
+exports[`output of the plugins > crossSerialize DOMException with a scope 1`] = `"($R=>$R[0]=new DOMException("message","AbortError"))($R["example"])"`;
+
+exports[`output of the plugins > crossSerialize Event 1`] = `"$R[0]=new Event("event",$R[1]={bubbles:!1,cancelable:!0,composed:!1})"`;
+
+exports[`output of the plugins > crossSerialize Event with a scope 1`] = `"($R=>$R[0]=new Event("event",$R[1]={bubbles:!1,cancelable:!0,composed:!1}))($R["example"])"`;
+
+exports[`output of the plugins > crossSerialize FormData 1`] = `
+"$R[0]=($R[1]=(e, f = new FormData(), i = 0, s = e.length, t) => {
+	for (; i < s; i++) {
+		t = e[i];
+		f.append(t[0], t[1]);
+	};
+	return f;
+})($R[2]=[$R[3]=["hello","world"],$R[4]=["foo","bar"]])"
+`;
+
+exports[`output of the plugins > crossSerialize FormData with a scope 1`] = `
+"($R=>$R[0]=($R[1]=(e, f = new FormData(), i = 0, s = e.length, t) => {
+	for (; i < s; i++) {
+		t = e[i];
+		f.append(t[0], t[1]);
+	};
+	return f;
+})($R[2]=[$R[3]=["hello","world"],$R[4]=["foo","bar"]]))($R["example"])"
+`;
+
+exports[`output of the plugins > crossSerialize Headers 1`] = `"$R[0]=new Headers($R[1]=[$R[2]=["x-a","b"]])"`;
+
+exports[`output of the plugins > crossSerialize Headers with a scope 1`] = `"($R=>$R[0]=new Headers($R[1]=[$R[2]=["x-a","b"]]))($R["example"])"`;
+
+exports[`output of the plugins > crossSerialize ImageData 1`] = `
+"$R[0]=new ImageData($R[1]=new Uint8ClampedArray($R[2]=($R[3]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) arr[i] = decoded.charCodeAt(i);
+	return arr.buffer;
+})("AQIDBA=="),0,4),1,1,$R[4]={colorSpace:"srgb"})"
+`;
+
+exports[`output of the plugins > crossSerialize ImageData with a scope 1`] = `
+"($R=>$R[0]=new ImageData($R[1]=new Uint8ClampedArray($R[2]=($R[3]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) arr[i] = decoded.charCodeAt(i);
+	return arr.buffer;
+})("AQIDBA=="),0,4),1,1,$R[4]={colorSpace:"srgb"}))($R["example"])"
+`;
+
+exports[`output of the plugins > crossSerialize URL 1`] = `"$R[0]=new URL("https://example.com/a?b=c#d")"`;
+
+exports[`output of the plugins > crossSerialize URL with a scope 1`] = `"($R=>$R[0]=new URL("https://example.com/a?b=c#d"))($R["example"])"`;
+
+exports[`output of the plugins > crossSerialize URLSearchParams 1`] = `"$R[0]=new URLSearchParams("a=b&c=d")"`;
+
+exports[`output of the plugins > crossSerialize URLSearchParams with a scope 1`] = `"($R=>$R[0]=new URLSearchParams("a=b&c=d"))($R["example"])"`;
+
+exports[`output of the plugins > crossSerializeAsync Blob 1`] = `
+"$R[0]=new Blob([$R[1]=($R[2]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) arr[i] = decoded.charCodeAt(i);
+	return arr.buffer;
+})("SGVsbG8=")],{type:"text/plain"})"
+`;
+
+exports[`output of the plugins > crossSerializeAsync File 1`] = `
+"$R[0]=new File([$R[2]=($R[3]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) arr[i] = decoded.charCodeAt(i);
+	return arr.buffer;
+})("SGVsbG8=")],"hello.txt",$R[1]={type:"text/plain",lastModified:1681027542680})"
+`;
+
+exports[`output of the plugins > crossSerializeAsync ReadableStream 1`] = `
+"$R[0]=($R[1]=(stream) => new ReadableStream({ start(controller) {
+	stream.on({
+		next(value) {
+			try {
+				controller.enqueue(value);
+			} catch (_error) {}
+		},
+		throw(value) {
+			controller.error(value);
+		},
+		return() {
+			try {
+				controller.close();
+			} catch (_error) {}
+		}
+	});
+} }))(($R[2]=($R[3]=(live) => {
+	const buffer = [];
+	const listeners = [];
+	let alive = true;
+	let success = false;
+	let count = 0;
+	const internal = {
+		flush(value, mode, x) {
+			live > 1 || buffer.push(value);
+			for (x = 0; x < count; x++) {
+				const listener = listeners[x];
+				if (listener) listener[mode](value);
+			}
+		},
+		up(listener, x, z, current) {
+			for (x = 0, z = buffer.length; x < z; x++) {
+				current = buffer[x];
+				if (!alive && x === z - 1) listener[success ? "return" : "throw"](current);
+				else listener.next(current);
+			}
+		},
+		on(listener, temp = 0) {
+			if (live > 1) throw new Error("Stream consumed");
+			let subscribed = alive;
+			if (alive) {
+				for (temp = 0; temp < count; temp++) if (!listeners[temp]) break;
+				if (temp === count) count++;
+				listeners[temp] = listener;
+			};
+			internal.up(listener);
+			if (live) {
+				live = 2;
+				buffer.length = 0;
+			};
+			return () => {
+				if (alive && subscribed) {
+					subscribed = false;
+					listeners[temp] = void 0;
+					while (count > 0 && !listeners[count - 1]) count--;
+					listeners.length = count;
+				}
+			};
+		}
+	};
+	return {
+		__SEROVAL_STREAM__: true,
+		on(listener) {
+			return internal.on(listener);
+		},
+		next(value) {
+			if (alive) internal.flush(value, "next");
+		},
+		throw(value) {
+			if (alive) {
+				internal.flush(value, "throw");
+				alive = false;
+				success = false;
+				listeners.length = 0;
+			}
+		},
+		return(value) {
+			if (alive) {
+				internal.flush(value, "return");
+				alive = false;
+				success = true;
+				listeners.length = 0;
+			}
+		}
+	};
+})(),$R[2].next("a"),$R[2].return(void 0),$R[2]))"
+`;
+
+exports[`output of the plugins > crossSerializeAsync Request 1`] = `
+"$R[0]=new Request("http://localhost:3000/",$R[1]={body:$R[2]=($R[3]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) arr[i] = decoded.charCodeAt(i);
+	return arr.buffer;
+})("SGVsbG8="),cache:"default",credentials:"same-origin",headers:$R[4]=new Headers($R[5]=[$R[6]=["content-type","text/plain;charset=UTF-8"]]),integrity:"",keepalive:!1,method:"POST",mode:"cors",redirect:"follow",referrer:"about:client",referrerPolicy:""})"
+`;
+
+exports[`output of the plugins > crossSerializeAsync Response 1`] = `
+"$R[0]=new Response($R[1]=($R[2]=(b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) arr[i] = decoded.charCodeAt(i);
+	return arr.buffer;
+})("SGVsbG8="),$R[3]={headers:$R[4]=new Headers($R[5]=[$R[6]=["content-type","text/plain;charset=UTF-8"],$R[7]=["x-a","b"]]),status:201,statusText:""})"
+`;
+
+exports[`output of the plugins > serialize AbortSignal, aborted 1`] = `"AbortSignal.abort("aborted!")"`;
+
+exports[`output of the plugins > serialize AbortSignal, pending 1`] = `"(new AbortController).signal"`;
+
+exports[`output of the plugins > serialize CustomEvent 1`] = `"new CustomEvent("custom",{detail:{a:1},bubbles:!0,cancelable:!1,composed:!1})"`;
+
+exports[`output of the plugins > serialize DOMException 1`] = `"new DOMException("message","AbortError")"`;
+
+exports[`output of the plugins > serialize Event 1`] = `"new Event("event",{bubbles:!1,cancelable:!0,composed:!1})"`;
+
+exports[`output of the plugins > serialize FormData 1`] = `
+"((e, f = new FormData(), i = 0, s = e.length, t) => {
+	for (; i < s; i++) {
+		t = e[i];
+		f.append(t[0], t[1]);
+	};
+	return f;
+})([["hello","world"],["foo","bar"]])"
+`;
+
+exports[`output of the plugins > serialize Headers 1`] = `"new Headers([["x-a","b"]])"`;
+
+exports[`output of the plugins > serialize ImageData 1`] = `
+"new ImageData(new Uint8ClampedArray(((b64) => {
+	const decoded = atob(b64);
+	const length = decoded.length;
+	const arr = new Uint8Array(length);
+	for (let i = 0; i < length; i++) arr[i] = decoded.charCodeAt(i);
+	return arr.buffer;
+})("AQIDBA=="),0,4),1,1,{colorSpace:"srgb"})"
+`;
+
+exports[`output of the plugins > serialize URL 1`] = `"new URL("https://example.com/a?b=c#d")"`;
+
+exports[`output of the plugins > serialize URLSearchParams 1`] = `"new URLSearchParams("a=b&c=d")"`;

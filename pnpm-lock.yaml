@@ -255,6 +255,9 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+      fast-check:
+        specifier: ^4.10.2
+        version: 4.10.2
       seroval:
         specifier: workspace:*
         version: link:../seroval

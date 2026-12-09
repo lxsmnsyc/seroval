@@ -17,6 +17,9 @@ import { REFERENCES, SYMBOL_KEYS } from './arbitraries';
 // - The `stack` of an error in a mode run without `Feature.ErrorPrototypeStack`.
 
 interface Pairs {
+  // Hands a decoded and an original object to the caller, which may compare
+  // them itself. Returning `true` skips the structural comparison.
+  onPair: ((actual: object, expected: object) => boolean) | undefined;
   // The error stack is not compared when the mode was told to drop it.
   ignoreStack: boolean;
   // Original object to decoded object, and back.
@@ -288,6 +291,9 @@ function findDifferenceAt(
   }
   pairs.decoded.set(expected, actual);
   pairs.original.set(actual, expected);
+  if (pairs.onPair?.(actual, expected)) {
+    return undefined;
+  }
   const prototype: unknown =
     expected instanceof Error ? getBasePrototype(expected) : Object.getPrototypeOf(expected);
   if (Object.getPrototypeOf(actual) !== prototype) {
@@ -313,10 +319,14 @@ function findDifferenceAt(
 export default function findDifference(
   actual: unknown,
   expected: unknown,
-  options: { ignoreStack?: boolean } = {},
+  options: {
+    ignoreStack?: boolean;
+    onPair?: (actual: object, expected: object) => boolean;
+  } = {},
 ): string | undefined {
   return findDifferenceAt(actual, expected, '$', {
     ignoreStack: !!options.ignoreStack,
+    onPair: options.onPair,
     decoded: new Map(),
     original: new Map(),
   });

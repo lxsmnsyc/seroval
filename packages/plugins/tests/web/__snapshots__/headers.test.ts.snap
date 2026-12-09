@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`Headers > crossSerialize > scoped > supports Headers 1`] = `"($R=>$R[0]=new Headers($R[1]=[$R[2]=["content-encoding","gzip"],$R[3]=["content-type","text/plain"]]))($R["example"])"`;
-
-exports[`Headers > crossSerialize > supports Headers 1`] = `"$R[0]=new Headers($R[1]=[$R[2]=["content-encoding","gzip"],$R[3]=["content-type","text/plain"]])"`;
-
-exports[`Headers > serialize > supports Headers 1`] = `"new Headers([["content-encoding","gzip"],["content-type","text/plain"]])"`;

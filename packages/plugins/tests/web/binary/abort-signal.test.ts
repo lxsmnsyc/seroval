@@ -6,23 +6,6 @@ import { roundtrip, startDeserialize, startSerialize } from './utils';
 const PLUGINS = [AbortSignalPlugin];
 
 describe('binary AbortSignal', () => {
-  it('supports an already aborted signal', async () => {
-    const { value } = await roundtrip<AbortSignal>(AbortSignal.abort('reason'), PLUGINS);
-    expect(value).toBeInstanceOf(AbortSignal);
-    expect(value.aborted).toBe(true);
-    expect(value.reason).toBe('reason');
-  });
-
-  it('supports a structured abort reason', async () => {
-    const { value } = await roundtrip<AbortSignal>(
-      AbortSignal.abort(new DOMException('cancelled', 'AbortError')),
-      PLUGINS,
-    );
-    expect(value.aborted).toBe(true);
-    // Without DOMExceptionPlugin the reason degrades to a plain Error.
-    expect((value.reason as Error).message).toBe('cancelled');
-  });
-
   it('supports a Blob abort reason', async () => {
     // The plugin branches on `'reason' in data`, so the payload has to be
     // materialized before it runs - otherwise it takes the live-controller
@@ -96,22 +79,6 @@ describe('binary AbortSignal', () => {
     expect(result.value.aborted).toBe(true);
     expect(result.value.reason).toBeInstanceOf(Promise);
     await expect(result.value.reason).rejects.toThrow('no');
-  });
-
-  it('keeps a live abort reason that already owns the wrapper key', async () => {
-    const controller = new AbortController();
-    const handle = startSerialize(controller.signal, PLUGINS);
-    const result = await startDeserialize<AbortSignal>(handle.transport, PLUGINS);
-
-    const reason = { __serovalAbortReason: 1, other: 2 };
-    controller.abort(reason);
-    await handle.done;
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-
-    expect(result.value.aborted).toBe(true);
-    expect(result.value.reason).toEqual(reason);
   });
 
   it('keeps the serialization open while the signal is live', async () => {
