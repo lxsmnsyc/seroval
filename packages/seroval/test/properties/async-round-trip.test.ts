@@ -35,6 +35,8 @@ function evaluateCross(source: string, refs: unknown[]): unknown {
   return new Function('$R', `return ${source}`)(refs) as unknown;
 }
 
+function ignoreRejection(): void {}
+
 function rethrow(error: unknown): never {
   throw error;
 }
@@ -48,6 +50,14 @@ async function streamCross(value: unknown): Promise<unknown> {
     crossSerializeStream(value, {
       onSerialize(data) {
         const result = evaluateCross(data, refs);
+        // The checker reads each promise only after the last chunk. A page
+        // would attach its handlers when the value arrives, so mark the
+        // promises this chunk made as handled now.
+        for (const ref of refs) {
+          if (ref instanceof Promise) {
+            ref.catch(ignoreRejection);
+          }
+        }
         if (first) {
           first = false;
           resolve(result);

@@ -26,6 +26,23 @@ export interface AsyncRoot {
 
 const delayArb = fc.constantFrom(-1, 0, 1, 5);
 
+/**
+ * Checks if native code would adopt the item: `resolve` and `yield` call the
+ * `then` method of a promise or of any object that has one.
+ */
+function isAdopted(entry: Item): boolean {
+  if ('spec' in entry) {
+    return entry.spec.kind === 'promise';
+  }
+  const value: unknown = entry.value;
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'then' in value &&
+    typeof value.then === 'function'
+  );
+}
+
 const { item } = fc.letrec<{ item: Item; spec: AsyncSpec }>((tie) => ({
   item: fc.oneof(
     { depthSize: 'small', withCrossShrink: true },
@@ -38,7 +55,7 @@ const { item } = fc.letrec<{ item: Item; spec: AsyncSpec }>((tie) => ({
     fc.record({
       kind: fc.constant('promise' as const),
       ok: fc.boolean(),
-      value: tie('item').filter((entry) => !('spec' in entry && entry.spec.kind === 'promise')),
+      value: tie('item').filter((entry) => !isAdopted(entry)),
       delay: delayArb,
     }),
     fc.record({
@@ -48,11 +65,12 @@ const { item } = fc.letrec<{ item: Item; spec: AsyncSpec }>((tie) => ({
       end: tie('item'),
       delay: delayArb,
     }),
-    // `yield` in an async generator awaits a promise, so an item is never one.
+    // `yield` in an async generator awaits a promise or a thenable, so an
+    // item is never one.
     fc.record({
       kind: fc.constant('iterable' as const),
       items: fc.array(
-        tie('item').filter((entry) => !('spec' in entry && entry.spec.kind === 'promise')),
+        tie('item').filter((entry) => !isAdopted(entry)),
         { maxLength: 3 },
       ),
       delay: delayArb,
