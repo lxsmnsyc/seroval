@@ -1144,6 +1144,14 @@ function serializeError(ctx: SerializerContext, node: SerovalErrorNode): string 
   );
 }
 
+// A rejected promise nobody reads would cause an unhandled rejection, which
+// stops a Node process by default. `catch(Object)` marks the promise as handled
+// and the wrapper returns the same promise, so code that awaits it still gets
+// the rejection.
+function markHandled(promise: string): string {
+  return '(' + createFunction(['p'], '(p.catch(Object),p)') + ')(' + promise + ')';
+}
+
 function serializePromise(ctx: SerializerContext, node: SerovalPromiseNode): string {
   let serialized: string;
   // Check if resolved value is a parent expression
@@ -1157,17 +1165,20 @@ function serializePromise(ctx: SerializerContext, node: SerovalPromiseNode): str
     // the Promise evaluates after the parent
     // has initialized
     const ref = getRefParam(ctx, (fulfilled as SerovalIndexedValueNode).i);
-    serialized =
-      promiseConstructor +
-      (node.s
-        ? '().then(' + createFunction([], ref) + ')'
-        : '().catch(' + createEffectfulFunction([], 'throw ' + ref) + ')');
+    serialized = node.s
+      ? promiseConstructor + '().then(' + createFunction([], ref) + ')'
+      : markHandled(
+          promiseConstructor + '().catch(' + createEffectfulFunction([], 'throw ' + ref) + ')',
+        );
   } else {
     base.stack.push(id);
     const result = serialize(ctx, fulfilled);
     base.stack.pop();
     // just inline the value/reference here
     serialized = promiseConstructor + '(' + result + ')';
+    if (!node.s) {
+      serialized = markHandled(serialized);
+    }
   }
   return serialized;
 }
