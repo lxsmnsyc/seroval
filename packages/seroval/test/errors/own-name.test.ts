@@ -98,6 +98,13 @@ describe('error own name', () => {
           expect(result.message).toBe('a');
         });
       }
+
+      // A subclass without its own name decodes with its class name, as an
+      // Error subclass always has.
+      it('names a subclass without an own name after its class', async () => {
+        expect((await run(new Custom('a'))).name).toBe('Custom');
+        expect((await run(new CustomAggregate([], 'a'))).name).toBe('CustomAggregate');
+      });
     });
   }
 
