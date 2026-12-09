@@ -45,6 +45,7 @@ import type {
   SerovalDataViewNode,
   SerovalDateNode,
   SerovalErrorNode,
+  SerovalIndexedValueNode,
   SerovalIteratorFactoryInstanceNode,
   SerovalIteratorFactoryNode,
   SerovalMapNode,
@@ -241,6 +242,16 @@ function assignIndexedValue<T>(ctx: DeserializerContext, id: number, value: T): 
     ctx.base.refs.set(id, value);
   }
   return value;
+}
+
+function deserializeIndexedValue(ctx: DeserializerContext, node: SerovalIndexedValueNode): unknown {
+  const refs = ctx.base.refs;
+  // A node declares its id before any node refers to it. A factory node
+  // declares its id without a value, so the type map counts as a declaration.
+  if (!(refs.has(node.i) || refs.types.has(node.i))) {
+    throw new SerovalMalformedNodeError(node, 'reference to an id that is not declared');
+  }
+  return refs.get(node.i);
 }
 
 function deserializeKnownValue<T extends Record<string, unknown>, K extends keyof T>(
@@ -766,6 +777,7 @@ function deserializeIteratorFactory(
   depth: number,
   node: SerovalIteratorFactoryNode,
 ): unknown {
+  assignNodeType(ctx, node.i, node.t);
   deserialize(ctx, depth, node.f);
   return NIL;
 }
@@ -775,6 +787,7 @@ function deserializeAsyncIteratorFactory(
   depth: number,
   node: SerovalAsyncIteratorFactoryNode,
 ): unknown {
+  assignNodeType(ctx, node.i, node.t);
   deserialize(ctx, depth, node.a[1]);
   return NIL;
 }
@@ -825,7 +838,7 @@ function deserialize(ctx: DeserializerContext, depth: number, node: SerovalNode)
       }
       return BigInt(node.s);
     case SerovalNodeType.IndexedValue:
-      return ctx.base.refs.get(node.i);
+      return deserializeIndexedValue(ctx, node);
     case SerovalNodeType.Reference:
       return deserializeReference(ctx, node);
     case SerovalNodeType.Array:
