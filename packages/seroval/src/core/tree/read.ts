@@ -1,4 +1,3 @@
-import { ALL_ENABLED } from '../compat';
 import {
   type BaseDeserializerContextOptions,
   createVanillaDeserializerContext,
@@ -6,6 +5,7 @@ import {
 } from '../context/deserializer';
 import { type PluginAccessOptions, resolvePlugins } from '../plugin';
 import type { SerovalNode } from '../types';
+import { assertSerovalJSON } from './validate-json';
 
 /** The plain, JSON-serializable representation produced by {@link toJSON}. */
 export interface SerovalJSON {
@@ -49,10 +49,11 @@ export function deserialize<T>(source: string): T {
  * that crossed an untrusted boundary.
  */
 export function fromJSON<T>(source: SerovalJSON, options: FromJSONOptions = {}): T {
+  // Untrusted JSON can be anything, so check the root first.
+  assertSerovalJSON(source);
   const plugins = resolvePlugins(options.plugins);
   const disabledFeatures = options.disabledFeatures ?? 0;
-  // oxlint-disable-next-line no-unnecessary-condition -- Untrusted JSON can omit the features.
-  const sourceFeatures = source.f ?? ALL_ENABLED;
+  const sourceFeatures = source.f;
   const ctx = createVanillaDeserializerContext({
     depthLimit: options.depthLimit,
     maxBase64Length: options.maxBase64Length,

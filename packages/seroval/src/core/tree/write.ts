@@ -4,6 +4,7 @@ import { createVanillaSerializerContext, serializeTopVanilla } from '../context/
 import { createSyncParserContext, parseTop } from '../context/sync-parser';
 import { type PluginAccessOptions, resolvePlugins } from '../plugin';
 import type { SerovalJSON } from './read';
+import { assertSerovalJSON } from './validate-json';
 
 /**
  * Options for `serialize`. The same as the parser options, without `refs`:
@@ -133,6 +134,7 @@ export async function toJSONAsync<T>(
  * tree - for that, rebuild the value with {@link fromJSON} instead.
  */
 export function compileJSON(source: SerovalJSON, options: PluginAccessOptions = {}): string {
+  assertSerovalJSON(source);
   const plugins = resolvePlugins(options.plugins);
   const ctx = createVanillaSerializerContext({
     plugins,
