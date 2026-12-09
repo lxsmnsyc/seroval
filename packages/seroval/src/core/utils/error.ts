@@ -29,13 +29,20 @@ export function getErrorConstructor(error: ErrorValue): ErrorConstructorTag {
 export function getErrorOptions(
   error: Error,
   features: number,
+  aggregate: boolean,
 ): Record<string, unknown> | undefined {
   // oxlint-disable-next-line no-unsafe-assignment -- Object.create returns any, and a null-prototype record is intended.
   const options: Record<string, unknown> = Object.create(null);
-  const construct = ERROR_CONSTRUCTOR_STRING[getErrorConstructor(error)];
+  // The name the decoded constructor's prototype gives. `aggregate` is the
+  // node kind the encoder chose, because `AggregateError` has no tag and is
+  // sent as a plain `Error` when its feature is off.
+  const construct = aggregate
+    ? 'AggregateError'
+    : ERROR_CONSTRUCTOR_STRING[getErrorConstructor(error)];
   if (error.name !== construct) {
     options.name = error.name;
-  } else if (error.constructor.name !== construct) {
+  } else if (!Object.hasOwn(error, 'name') && error.constructor.name !== construct) {
+    // The name is inherited, so the class name stands in for it.
     options.name = error.constructor.name;
   }
   for (const name of Object.getOwnPropertyNames(error)) {
