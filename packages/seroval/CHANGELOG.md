@@ -1,5 +1,11 @@
 # seroval
 
+## 1.9.1
+
+### Patch Changes
+
+- edaa341: Fix: harden promise settlement in the binary deserializer.
+
 ## 1.9.0
 
 ### Minor Changes
