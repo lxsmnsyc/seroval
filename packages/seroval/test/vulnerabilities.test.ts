@@ -460,10 +460,8 @@ describe('malformed node trees', () => {
     expectRejected({ t: 25, i: 0, c: 'unregistered', s: null } as never);
   });
 
-  it('resolves a dangling indexed value to undefined', () => {
-    // Pinned rather than asserted as correct: an id that was never assigned
-    // yields `undefined` instead of an error.
-    expect(fromJSON(jsonOf({ t: 4, i: 42 } as never))).toBeUndefined();
+  it('rejects a dangling indexed value', () => {
+    expectRejected({ t: 4, i: 42 } as never);
   });
 
   it('ignores symbol keys outside the iteration protocol', () => {
