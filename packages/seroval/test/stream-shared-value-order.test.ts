@@ -1,6 +1,9 @@
 import { assert, describe, expect, it } from 'vitest';
 import {
+  type Plugin,
+  type SerovalNode,
   type Stream,
+  createPlugin,
   createStream,
   crossSerializeAsync,
   deserialize,
@@ -73,14 +76,28 @@ function readField(event: unknown, name: string): unknown {
   return event[name];
 }
 
-const MODES: Record<string, (source: unknown) => Promise<Stream<unknown>>> = {
-  serializeAsync: async (source) => deserialize<Root>(await serializeAsync({ s: source })).s,
-  crossSerializeAsync: async (source) =>
-    evaluateCross<Root>(await crossSerializeAsync({ s: source })).s,
-  toJSONAsync: async (source) => fromJSON<Root>(await toJSONAsync({ s: source })).s,
-  toCrossJSONAsync: async (source) =>
-    fromCrossJSON<Root>(await toCrossJSONAsync({ s: source }), { refs: new Map() }).s,
-};
+type Decode = (source: unknown) => Promise<Stream<unknown>>;
+
+// oxlint-disable-next-line no-explicit-any -- Plugin is invariant, so any is needed to hold every plugin.
+type AnyPlugin = Plugin<any, any>;
+
+function createModes(plugins?: AnyPlugin[]): Record<string, Decode> {
+  return {
+    serializeAsync: async (source) =>
+      deserialize<Root>(await serializeAsync({ s: source }, { plugins })).s,
+    crossSerializeAsync: async (source) =>
+      evaluateCross<Root>(await crossSerializeAsync({ s: source }, { plugins })).s,
+    toJSONAsync: async (source) =>
+      fromJSON<Root>(await toJSONAsync({ s: source }, { plugins }), { plugins }).s,
+    toCrossJSONAsync: async (source) =>
+      fromCrossJSON<Root>(await toCrossJSONAsync({ s: source }, { plugins }), {
+        refs: new Map(),
+        plugins,
+      }).s,
+  };
+}
+
+const MODES = createModes();
 
 const HOLDERS: Record<string, [(shared: object) => unknown, (event: unknown) => unknown]> = {
   'map value': [
@@ -324,5 +341,163 @@ describe('the order fix leaves parsing as it was', () => {
     );
     stream.return(1);
     await expect(serializeAsync({ s: stream })).rejects.toBeInstanceOf(Error);
+  });
+});
+
+class Box {
+  constructor(public readonly v: unknown) {}
+}
+
+class Nothing {
+  readonly kind = 'nothing';
+}
+
+type BoxInfo = { inner: SerovalNode; meta: SerovalNode };
+
+// Plugin data that has the shape of a node.
+function createLookalike(t: number): SerovalNode {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Plugin data that only looks like a node.
+  return { t } as unknown as SerovalNode;
+}
+
+function createBoxPlugin(t: number): Plugin<Box, BoxInfo> {
+  return createPlugin<Box, BoxInfo>({
+    tag: 'Box' + t,
+    test: (value) => value instanceof Box,
+    parse: {
+      async async(value, ctx) {
+        return { inner: await ctx.parse(value.v), meta: createLookalike(t) };
+      },
+    },
+    serialize: (info, ctx) => '{v:' + ctx.serialize(info.inner) + '}',
+    deserialize: (info, ctx) => ({ v: ctx.deserialize(info.inner) }),
+  });
+}
+
+const NothingPlugin = createPlugin<Nothing, BoxInfo>({
+  tag: 'Nothing',
+  test: (value) => value instanceof Nothing,
+  parse: {
+    async: async () => {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A plugin may return no payload.
+      const payload = null as unknown as BoxInfo;
+      return await Promise.resolve(payload);
+    },
+  },
+  serialize: () => '{n:1}',
+  deserialize: () => ({ n: 1 }),
+});
+
+class Wrap {
+  constructor(public readonly v: unknown) {}
+}
+
+// Its payload is the node the parse context returned.
+const WrapPlugin = createPlugin<Wrap, SerovalNode>({
+  tag: 'Wrap',
+  test: (value) => value instanceof Wrap,
+  parse: {
+    async async(value, ctx) {
+      return await ctx.parse(value.v);
+    },
+  },
+  serialize: (node, ctx) => '{v:' + ctx.serialize(node) + '}',
+  deserialize: (node, ctx) => ({ v: ctx.deserialize(node) }),
+});
+
+describe('a plugin payload', () => {
+  for (const [mode, decode] of Object.entries(createModes([WrapPlugin]))) {
+    it(`can be the parsed node itself (${mode})`, async () => {
+      const shared = { s: 1 };
+      const stream = createStream<unknown>();
+      stream.next({ a: new Map([['k', shared]]), w: new Wrap(shared) });
+      stream.return({ b: shared });
+      const seen = await collectEvents(await decode(stream));
+      const map = readMap(readField(seen[0], 'a'));
+      expect(readField(readField(seen[0], 'w'), 'v')).toBe(map.get('k'));
+      expect(readField(seen[1], 'b')).toBe(map.get('k'));
+    });
+  }
+
+  // The payload field holds data with the shape of each node type.
+  for (const t of [7, 8, 9, 25, 31]) {
+    for (const [mode, decode] of Object.entries(createModes([createBoxPlugin(t)]))) {
+      it(`is not read as nodes when a field looks like type ${t} (${mode})`, async () => {
+        const shared = { s: 1 };
+        const stream = createStream<unknown>();
+        stream.next({ a: new Map([['k', shared]]), box: new Box(shared) });
+        stream.next({ box: new Box(shared) });
+        stream.return({ b: shared });
+        const seen = await collectEvents(await decode(stream));
+        const map = readMap(readField(seen[0], 'a'));
+        expect(map.get('k')).toEqual({ s: 1 });
+        expect(readField(readField(seen[0], 'box'), 'v')).toBe(map.get('k'));
+        expect(readField(readField(seen[1], 'box'), 'v')).toBe(map.get('k'));
+        expect(readField(seen[2], 'b')).toBe(map.get('k'));
+      });
+    }
+  }
+
+  for (const [mode, decode] of Object.entries(createModes([createBoxPlugin(9)]))) {
+    it(`moves a definition held by a plugin field to an earlier event (${mode})`, async () => {
+      const shared = { s: 1 };
+      const stream = createStream<unknown>();
+      stream.next({ pad: later(1, 10), a: new Map([['k', shared]]) });
+      stream.return({ box: new Box(shared) });
+      const seen = await collectEvents(await decode(stream));
+      const map = readMap(readField(seen[0], 'a'));
+      expect(readField(readField(seen[1], 'box'), 'v')).toBe(map.get('k'));
+    });
+  }
+
+  for (const [mode, decode] of Object.entries(createModes([NothingPlugin]))) {
+    it(`may be null (${mode})`, async () => {
+      const shared = { s: 1 };
+      const stream = createStream<unknown>();
+      stream.next({ a: new Map([['k', shared]]), n: new Nothing() });
+      stream.return({ b: shared });
+      const seen = await collectEvents(await decode(stream));
+      const map = readMap(readField(seen[0], 'a'));
+      expect(map.get('k')).toBe(readField(seen[1], 'b'));
+      expect(readField(seen[0], 'n')).toEqual({ n: 1 });
+    });
+  }
+});
+
+describe('a definition moved below the depth limit', () => {
+  function createDeepSource(depth: number): Stream<unknown> {
+    let chain: unknown = { leaf: 1 };
+    for (let i = 0; i < depth; i++) {
+      chain = { next: chain };
+    }
+    let wrapper: unknown = [chain];
+    for (let i = 0; i < depth; i++) {
+      wrapper = [wrapper];
+    }
+    const stream = createStream<unknown>();
+    stream.next([later(1, 10), wrapper]);
+    stream.return({ b: chain });
+    return stream;
+  }
+
+  it('fails the serialization with a depth error', async () => {
+    await expect(toJSONAsync({ s: createDeepSource(600) }, { depthLimit: 1000 })).rejects.toThrow(
+      /depth limit/i,
+    );
+  });
+
+  it('decodes when the limit allows the deeper tree', async () => {
+    const json = await toJSONAsync({ s: createDeepSource(600) }, { depthLimit: 5000 });
+    const seen = await collectEvents(fromJSON<Root>(json, { depthLimit: 5000 }).s);
+    const first = seen[0];
+    assert(Array.isArray(first));
+    let wrapper: unknown = first[1];
+    for (let i = 0; i < 600; i++) {
+      assert(Array.isArray(wrapper));
+      const inner: unknown = wrapper[0];
+      wrapper = inner;
+    }
+    assert(Array.isArray(wrapper));
+    expect(wrapper[0]).toBe(readField(seen[1], 'b'));
   });
 });

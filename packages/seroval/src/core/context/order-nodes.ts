@@ -1,7 +1,9 @@
 import { SerovalNodeType } from '../constants';
-import type { SerovalNode, SerovalNodeWithID } from '../types';
+import { SerovalDepthLimitError } from '../errors';
+import type { SerovalNode, SerovalNodeWithID, SerovalPluginNode } from '../types';
 
-type Holder = object;
+// A node, or a list or record that holds nodes.
+type Holder = Record<string | number, unknown>;
 
 interface DefinitionSlot {
   holder: Holder;
@@ -14,6 +16,10 @@ interface OrderState {
   // Ids whose definition the second walk has already passed, in output order.
   seen: Set<number>;
   defs: Map<number, DefinitionSlot>;
+  pluginNodes: WeakMap<object, SerovalNode[]>;
+  depthLimit: number;
+  // Greater than 0 while the walk is inside a definition it moved.
+  moving: number;
 }
 
 interface NodeRecord {
@@ -39,38 +45,82 @@ function isDefinition(node: SerovalNode): node is SerovalNodeWithID {
   );
 }
 
-function visitList(state: OrderState, list: unknown[]): void {
+// The holders are the lists, records and nodes of the tree, which this module
+// builds no other way. A plain index read keeps the walks cheap.
+function asHolder(value: object): Holder {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- See above.
+  return value as Holder;
+}
+
+function visitList(state: OrderState, list: unknown[], depth: number): void {
+  const holder = asHolder(list);
   for (let i = 0; i < list.length; i++) {
-    visitSlot(state, list, i);
+    visitSlot(state, holder, i, depth);
   }
 }
 
-function visitRecord(state: OrderState, record: NodeRecord): void {
+function visitRecord(state: OrderState, record: NodeRecord, depth: number): void {
   const keys = record.k;
-  const values = record.v;
+  const values = asHolder(record.v);
+  const keyHolder = asHolder(keys);
   for (let i = 0; i < keys.length; i++) {
     // A key is a string, or a node for a well-known symbol.
     if (typeof keys[i] !== 'string') {
-      visitSlot(state, keys, i);
+      visitSlot(state, keyHolder, i, depth);
     }
-    visitSlot(state, values, i);
+    visitSlot(state, values, i, depth);
   }
 }
 
-function visitMapEntries(state: OrderState, entries: NodeRecord): void {
-  const keys = entries.k;
-  const values = entries.v;
-  for (let i = 0; i < keys.length; i++) {
-    visitSlot(state, keys, i);
-    visitSlot(state, values, i);
+function visitMapEntries(state: OrderState, entries: NodeRecord, depth: number): void {
+  const keys = asHolder(entries.k);
+  const values = asHolder(entries.v);
+  for (let i = 0; i < entries.k.length; i++) {
+    visitSlot(state, keys, i, depth);
+    visitSlot(state, values, i, depth);
+  }
+}
+
+/**
+ * The nodes of a plugin payload are the ones the plugin got back from its
+ * parse context, found by identity: either the payload itself or one of its
+ * fields. Anything else in the payload is plugin data, even when it looks like
+ * a node. The order is the order of the parse calls. A plugin whose
+ * `serialize` writes its fields in another order than it parsed them can still
+ * meet a reference first.
+ */
+function visitPlugin(state: OrderState, node: SerovalPluginNode, depth: number): void {
+  const info: unknown = node.s;
+  if (typeof info !== 'object' || info === null) {
+    return;
+  }
+  const parsed = state.pluginNodes.get(info);
+  if (!parsed) {
+    return;
+  }
+  const holder = asHolder(info);
+  const keys = Object.keys(info);
+  for (const child of parsed) {
+    if (child === info) {
+      visitSlot(state, asHolder(node), 's', depth);
+      continue;
+    }
+    for (const key of keys) {
+      if (holder[key] === child) {
+        visitSlot(state, holder, key, depth);
+        break;
+      }
+    }
   }
 }
 
 /**
  * Visits the children of a node in the order the serializer writes them, which
- * is also the order the deserializer reads them.
+ * is also the order the deserializer reads them. A child the deserializer
+ * never reads, such as a constructor reference, counts at its parent's depth.
  */
-function visitChildren(state: OrderState, node: SerovalNode): void {
+function visitChildren(state: OrderState, node: SerovalNode, depth: number): void {
+  const next = depth + 1;
   switch (node.t) {
     case SerovalNodeType.Array:
     case SerovalNodeType.Set:
@@ -78,35 +128,35 @@ function visitChildren(state: OrderState, node: SerovalNode): void {
     case SerovalNodeType.IteratorFactoryInstance:
     case SerovalNodeType.AsyncIteratorFactoryInstance:
     case SerovalNodeType.AsyncIteratorFactory:
-      visitList(state, node.a);
+      visitList(state, node.a, next);
       break;
     case SerovalNodeType.Object:
     case SerovalNodeType.NullConstructor:
-      visitRecord(state, node.p);
+      visitRecord(state, node.p, next);
       break;
     case SerovalNodeType.Error:
     case SerovalNodeType.AggregateError:
       if (node.p) {
-        visitRecord(state, node.p);
+        visitRecord(state, node.p, next);
       }
       break;
     case SerovalNodeType.Map:
       // The sentinel comes first: an outer Map declares it for the Maps inside.
-      visitSlot(state, node, 'f');
-      visitMapEntries(state, node.e);
+      visitSlot(state, asHolder(node), 'f', depth);
+      visitMapEntries(state, node.e, next);
       break;
     case SerovalNodeType.StreamConstructor:
-      visitSlot(state, node, 'f');
-      visitList(state, node.a);
+      visitSlot(state, asHolder(node), 'f', depth);
+      visitList(state, node.a, next);
+      break;
+    case SerovalNodeType.ArrayBuffer:
+      visitSlot(state, asHolder(node), 'f', depth);
       break;
     case SerovalNodeType.Plugin:
-      for (const key of Object.keys(node.s)) {
-        visitSlot(state, node.s, key);
-      }
+      visitPlugin(state, node, next);
       break;
     case SerovalNodeType.Promise:
     case SerovalNodeType.Boxed:
-    case SerovalNodeType.ArrayBuffer:
     case SerovalNodeType.TypedArray:
     case SerovalNodeType.BigIntTypedArray:
     case SerovalNodeType.DataView:
@@ -114,19 +164,20 @@ function visitChildren(state: OrderState, node: SerovalNode): void {
     case SerovalNodeType.StreamThrow:
     case SerovalNodeType.StreamReturn:
     case SerovalNodeType.IteratorFactory:
-      visitSlot(state, node, 'f');
+      visitSlot(state, asHolder(node), 'f', next);
       break;
     default:
       break;
   }
 }
 
-function visitSlot(state: OrderState, holder: Holder, key: string | number): void {
-  const current: unknown = Reflect.get(holder, key);
+function visitSlot(state: OrderState, holder: Holder, key: string | number, depth: number): void {
+  const current = holder[key];
   if (!isNode(current)) {
     return;
   }
   let node: SerovalNode = current;
+  let moved = false;
   if (node.t === SerovalNodeType.IndexedValue) {
     if (state.indexing || state.seen.has(node.i)) {
       return;
@@ -139,13 +190,14 @@ function visitSlot(state: OrderState, holder: Holder, key: string | number): voi
     state.defs.delete(node.i);
     // The reference comes first in output order, so it takes the definition
     // and the definition's old place holds the reference.
-    const moved: unknown = Reflect.get(slot.holder, slot.key);
-    Reflect.set(slot.holder, slot.key, node);
-    Reflect.set(holder, key, moved);
-    if (!isNode(moved)) {
+    const definition = slot.holder[slot.key];
+    slot.holder[slot.key] = node;
+    holder[key] = definition;
+    if (!isNode(definition)) {
       return;
     }
-    node = moved;
+    node = definition;
+    moved = true;
   }
   if (isDefinition(node)) {
     if (state.indexing) {
@@ -156,7 +208,20 @@ function visitSlot(state: OrderState, holder: Holder, key: string | number): voi
       state.seen.add(node.i);
     }
   }
-  visitChildren(state, node);
+  if (moved) {
+    state.moving++;
+  }
+  // The deserializer rejects a tree this deep, so a definition moved below
+  // that depth is rejected here instead of decoding to `undefined`.
+  if (state.moving > 0 && depth > state.depthLimit) {
+    throw new SerovalDepthLimitError(state.depthLimit);
+  }
+  // This and its helpers use about three frames per level of the tree. The
+  // parser limits the depth, and a moved definition is checked above.
+  visitChildren(state, node, depth);
+  if (moved) {
+    state.moving--;
+  }
 }
 
 /**
@@ -167,11 +232,25 @@ function visitSlot(state: OrderState, holder: Holder, key: string | number): voi
  * the reference before the value. This swaps the definition with the first
  * reference to its id. The definition brings its subtree along. A reference
  * inside that subtree to a value not yet defined moves that definition too.
+ *
+ * A moved definition sits deeper than before. When that passes `depthLimit`,
+ * the deserializers reject the tree, so this throws `SerovalDepthLimitError`.
  */
-export default function orderNodes(root: SerovalNode): void {
-  const state: OrderState = { indexing: true, seen: new Set(), defs: new Map() };
+export default function orderNodes(
+  root: SerovalNode,
+  pluginNodes: WeakMap<object, SerovalNode[]>,
+  depthLimit: number,
+): void {
+  const state: OrderState = {
+    indexing: true,
+    seen: new Set(),
+    defs: new Map(),
+    pluginNodes,
+    depthLimit,
+    moving: 0,
+  };
   const holder: Holder = { root };
-  visitSlot(state, holder, 'root');
+  visitSlot(state, holder, 'root', 0);
   state.indexing = false;
-  visitSlot(state, holder, 'root');
+  visitSlot(state, holder, 'root', 0);
 }
