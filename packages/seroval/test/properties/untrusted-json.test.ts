@@ -21,7 +21,9 @@ import {
   toCrossJSONStream,
   toJSON,
 } from '../../src';
-import { FUZZ_PARAMETERS, valueArb } from './arbitraries';
+import { FUZZ_PARAMETERS, REFERENCES, valueArb } from './arbitraries';
+import { SerovalNodeType } from '../../src/core/constants';
+import { createArrayNode, createIndexedValueNode } from '../../src/core/base-primitives';
 import { asyncRootArb, buildAsyncValue } from './async-values';
 import { settleWithin } from './binary';
 import { isExpectedError, snapshotPrototypes } from './safety';
@@ -226,6 +228,49 @@ describe('untrusted JSON streams', () => {
         // Dropping nodes leaves events that name a stream or promise that was never declared.
         nodes.splice(skip % nodes.length, 1 + (skip % 2));
         decodeStreamNodes(nodes);
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+});
+
+function expectRefused(decode: () => unknown): void {
+  expect(decode).toThrow(SerovalError);
+}
+
+// A value that the payload shares by reference: the second use is the reference.
+const sharedArb = valueArb.filter(
+  (value) => typeof value === 'object' && value !== null && !REFERENCES.has(value),
+);
+
+describe('untrusted JSON references', () => {
+  it('refuses a reference that comes before its definition', () => {
+    fc.assert(
+      fc.property(sharedArb, (value) => {
+        const json = toJSON([value, value]);
+        if (json.t.t !== SerovalNodeType.Array) {
+          return;
+        }
+        json.t.a = [json.t.a[1], json.t.a[0]];
+        expectRefused(() => fromJSON(json));
+        const cross = toCrossJSON([value, value]);
+        if (cross.t !== SerovalNodeType.Array) {
+          return;
+        }
+        cross.a = [cross.a[1], cross.a[0]];
+        expectRefused(() => fromCrossJSON(cross, { refs: new Map() }));
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+
+  it('refuses a reference to an id that nothing defines', () => {
+    fc.assert(
+      fc.property(fc.nat({ max: 1000 }), (id) => {
+        // No id is marked, so no id is stored.
+        const node = createArrayNode(0, [], [createIndexedValueNode(id + 1)]);
+        expectRefused(() => fromJSON({ t: node, f: 127, m: [] }));
+        expectRefused(() => fromCrossJSON(node, { refs: new Map() }));
       }),
       FUZZ_PARAMETERS,
     );
