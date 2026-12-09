@@ -16,7 +16,7 @@ import {
   SerovalUnknownTypedArrayError,
   SerovalUnsupportedNodeError,
   SerovalUnsupportedTypeError,
-} from '../src';
+} from '../../src';
 import { FUZZ_PARAMETERS, valueArb } from './arbitraries';
 import { cutsArb, decode, encode, split } from './binary';
 import { isExpectedError, snapshotPrototypes } from './safety';

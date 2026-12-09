@@ -19,7 +19,7 @@ import {
   fromJSON,
   toCrossJSON,
   toJSON,
-} from '../src';
+} from '../../src';
 import { FUZZ_PARAMETERS, valueArb } from './arbitraries';
 import { isExpectedError, snapshotPrototypes } from './safety';
 

@@ -13,7 +13,7 @@ import {
   toCrossJSONAsync,
   toJSON,
   toJSONAsync,
-} from '../src';
+} from '../../src';
 import { FUZZ_PARAMETERS, valueArb } from './arbitraries';
 import findDifference from './compare';
 

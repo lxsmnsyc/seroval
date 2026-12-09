@@ -1,4 +1,5 @@
 // oxlint-disable no-unsafe-type-assertion -- Each branch has checked the original's type.
+import { REFERENCES } from './arbitraries';
 // A structural comparison for round trips. Vitest's `toStrictEqual` reads
 // `value.constructor`, which an own `constructor` key replaces, and treats
 // Error fields differently from how seroval rebuilds them. This one also checks
@@ -122,6 +123,23 @@ function findObjectDifference(actual: object, expected: object, path: string, pa
     }
     return findDifferenceAt((error as AggregateError).errors, expected.errors, `${path}.errors`, pairs);
   }
+  if (Object.prototype.toString.call(expected).startsWith('[object Temporal.')) {
+    return String(actual) === String(expected) ? undefined : `${path}: ${String(actual)} instead of ${String(expected)}`;
+  }
+  if (Symbol.iterator in expected && Object.hasOwn(expected, Symbol.iterator)) {
+    if (!Object.hasOwn(actual, Symbol.iterator)) {
+      return `${path}: not iterable`;
+    }
+    const difference = findDifferenceAt(
+      [...(actual as Iterable<unknown>)],
+      [...(expected as Iterable<unknown>)],
+      `${path}[Symbol.iterator]`,
+      pairs,
+    );
+    if (difference) {
+      return difference;
+    }
+  }
   if (
     expected instanceof String ||
     expected instanceof Number ||
@@ -140,6 +158,9 @@ function findDifferenceAt(actual: unknown, expected: unknown, path: string, pair
   if (typeof actual !== 'object' || actual === null) {
     return `${path}: ${String(actual)} instead of an object`;
   }
+  if (REFERENCES.has(expected)) {
+    return actual === expected ? undefined : `${path}: a copy instead of the registered reference`;
+  }
   // Each original object must map to exactly one decoded object, so shared
   // references stay shared and cycles stay cycles.
   const decoded = pairs.decoded.get(expected);
@@ -153,6 +174,13 @@ function findDifferenceAt(actual: unknown, expected: unknown, path: string, pair
   pairs.original.set(actual, expected);
   if (Object.getPrototypeOf(actual) !== Object.getPrototypeOf(expected)) {
     return `${path}: different prototype`;
+  }
+  if (
+    Object.isFrozen(actual) !== Object.isFrozen(expected) ||
+    Object.isSealed(actual) !== Object.isSealed(expected) ||
+    Object.isExtensible(actual) !== Object.isExtensible(expected)
+  ) {
+    return `${path}: different object flags`;
   }
   if (Array.isArray(expected)) {
     if ((actual as unknown[]).length !== expected.length) {

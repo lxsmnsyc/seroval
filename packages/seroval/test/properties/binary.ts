@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import * as binary from '../src/binary';
+import * as binary from '../../src/binary';
 
 /** How long a round trip may take before it counts as hung. */
 const SETTLE_TIMEOUT = 5000;

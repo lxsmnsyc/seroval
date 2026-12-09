@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import * as binary from '../src/binary';
-import { createReference } from '../src';
+import * as binary from '../../src/binary';
+import { createReference } from '../../src';
 import { FUZZ_PARAMETERS } from './arbitraries';
 
 // The binary decoder must never call a function registered with

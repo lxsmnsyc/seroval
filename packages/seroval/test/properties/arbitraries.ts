@@ -1,5 +1,7 @@
 // oxlint-disable no-unsafe-type-assertion -- The generator builds and walks values of every type.
 import fc from 'fast-check';
+import 'temporal-polyfill/global';
+import { createReference } from '../../src';
 
 // Strings that the escaping in `serialize` and `crossSerialize` must handle.
 const TRICKY_STRINGS = [
@@ -96,13 +98,86 @@ const boxedArb = fc.oneof(
   fc.bigInt().map((value) => Object(value) as object),
 );
 
+const WELL_KNOWN_SYMBOLS = [
+  Symbol.asyncIterator,
+  Symbol.hasInstance,
+  Symbol.isConcatSpreadable,
+  Symbol.iterator,
+  Symbol.match,
+  Symbol.matchAll,
+  Symbol.replace,
+  Symbol.search,
+  Symbol.species,
+  Symbol.split,
+  Symbol.toPrimitive,
+  Symbol.toStringTag,
+  Symbol.unscopables,
+];
+
+/**
+ * Values registered with `createReference`. Every mode must hand back the
+ * registered value itself, not a copy.
+ */
+export const REFERENCES: ReadonlySet<unknown> = new Set([
+  createReference('properties:function', () => 'reference'),
+  createReference('properties:object', { value: 'reference' }),
+  createReference('', { value: 'empty id' }),
+  createReference('quote"\\\n</script>', { value: 'tricky id' }),
+]);
+
+const temporalArb = fc.oneof(
+  fc
+    .integer({ min: -8_640_000_000_000, max: 8_640_000_000_000 })
+    .map((ms) => Temporal.Instant.fromEpochMilliseconds(ms)),
+  fc
+    .tuple(fc.integer({ min: 1, max: 9999 }), fc.integer({ min: 1, max: 12 }), fc.integer({ min: 1, max: 28 }))
+    .map(([year, month, day]) => Temporal.PlainDate.from({ year, month, day })),
+  fc
+    .tuple(fc.integer({ min: 0, max: 23 }), fc.integer({ min: 0, max: 59 }), fc.integer({ min: 0, max: 999 }))
+    .map(([hour, minute, millisecond]) => Temporal.PlainTime.from({ hour, minute, millisecond })),
+  fc
+    .tuple(fc.integer({ min: 1, max: 9999 }), fc.integer({ min: 1, max: 12 }), fc.integer({ min: 0, max: 23 }))
+    .map(([year, month, hour]) => Temporal.PlainDateTime.from({ year, month, day: 1, hour })),
+  fc
+    .tuple(fc.integer({ min: 1, max: 9999 }), fc.integer({ min: 1, max: 12 }))
+    .map(([year, month]) => Temporal.PlainYearMonth.from({ year, month })),
+  fc
+    .tuple(fc.integer({ min: 1, max: 12 }), fc.integer({ min: 1, max: 28 }))
+    .map(([month, day]) => Temporal.PlainMonthDay.from({ month, day })),
+  fc
+    .tuple(fc.integer({ min: -1000, max: 1000 }), fc.integer({ min: 0, max: 59 }))
+    .map(([hours, minutes]) => Temporal.Duration.from({ hours, minutes: hours < 0 ? -minutes : minutes })),
+  fc
+    .tuple(
+      fc.integer({ min: 0, max: 4_000_000_000_000 }),
+      fc.constantFrom('UTC', 'Asia/Manila', 'America/New_York', '+05:30'),
+    )
+    .map(([ms, zone]) => Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone)),
+);
+
 const leafArb = fc.oneof(
   { weight: 6, arbitrary: primitiveArb },
   { weight: 1, arbitrary: fc.date() },
   { weight: 1, arbitrary: regexpArb },
   { weight: 1, arbitrary: binaryArb },
   { weight: 1, arbitrary: boxedArb },
+  { weight: 1, arbitrary: fc.constantFrom(...WELL_KNOWN_SYMBOLS) },
+  { weight: 1, arbitrary: fc.constantFrom(...REFERENCES) },
+  { weight: 1, arbitrary: temporalArb },
 );
+
+const ITERABLE_ITEMS = new WeakMap<object, unknown[]>();
+
+/** An object whose `Symbol.iterator` yields the items, as seroval rebuilds it. */
+export function createIterable(items: unknown[]): object {
+  const iterable = {
+    *[Symbol.iterator](): Generator<unknown> {
+      yield* items;
+    },
+  };
+  ITERABLE_ITEMS.set(iterable, items);
+  return iterable;
+}
 
 function createNullPrototypeObject(entries: Record<string, unknown>): Record<string, unknown> {
   const result = Object.create(null) as Record<string, unknown>;
@@ -130,6 +205,7 @@ const { tree } = fc.letrec<{ tree: unknown; node: unknown }>((tie) => ({
       .map(createNullPrototypeObject),
     fc.array(fc.tuple(tie('tree'), tie('tree')), { maxLength: 6 }).map((entries) => new Map(entries)),
     fc.array(tie('tree'), { maxLength: 6 }).map((items) => new Set(items)),
+    fc.array(tie('tree'), { maxLength: 4 }).map(createIterable),
     fc
       .tuple(fc.nat({ max: ERROR_CONSTRUCTORS.length - 1 }), fc.string({ maxLength: 16 }), tie('tree'))
       .map(createError),
@@ -142,7 +218,7 @@ const { tree } = fc.letrec<{ tree: unknown; node: unknown }>((tie) => ({
 }));
 
 function collectContainers(value: unknown, seen: Set<object>, result: object[]): void {
-  if (typeof value !== 'object' || value === null || seen.has(value)) {
+  if (typeof value !== 'object' || value === null || seen.has(value) || REFERENCES.has(value)) {
     return;
   }
   seen.add(value);
@@ -187,8 +263,16 @@ function copyError(error: Error): Error {
 
 // fast-check reuses generated values while it shrinks, so the links go on a copy.
 function copyValue(value: unknown): unknown {
-  if (typeof value !== 'object' || value === null) {
+  if (typeof value !== 'object' || value === null || REFERENCES.has(value)) {
     return value;
+  }
+  const items = ITERABLE_ITEMS.get(value);
+  if (items) {
+    const copy = createIterable(copyValue(items) as unknown[]);
+    for (const key of Object.keys(value)) {
+      (copy as Record<string, unknown>)[key] = copyValue((value as Record<string, unknown>)[key]);
+    }
+    return copy;
   }
   if (Array.isArray(value)) {
     const copy: unknown[] = [];
@@ -263,9 +347,37 @@ function linkContainers(source: unknown, links: [number, number][]): unknown {
  * Values that every serialization mode supports, with shared references and
  * cycles between their containers.
  */
+type ObjectFlag = 'freeze' | 'seal' | 'preventExtensions';
+
+// Freezes, seals or closes some plain objects and arrays, after the links
+// are in. seroval keeps these flags only on those containers.
+function applyFlags(root: unknown, flags: [number, ObjectFlag][]): unknown {
+  const containers: object[] = [];
+  collectContainers(root, new Set(), containers);
+  const targets: object[] = [];
+  for (const container of containers) {
+    if (!(container instanceof Map) && !(container instanceof Set)) {
+      targets.push(container);
+    }
+  }
+  if (targets.length === 0) {
+    return root;
+  }
+  for (const [index, flag] of flags) {
+    Object[flag](targets[index % targets.length]);
+  }
+  return root;
+}
+
 export const valueArb = fc
-  .tuple(tree, fc.array(fc.tuple(fc.nat(), fc.nat()), { maxLength: 4 }))
-  .map(([root, links]) => linkContainers(root, links));
+  .tuple(
+    tree,
+    fc.array(fc.tuple(fc.nat(), fc.nat()), { maxLength: 4 }),
+    fc.array(fc.tuple(fc.nat(), fc.constantFrom<ObjectFlag>('freeze', 'seal', 'preventExtensions')), {
+      maxLength: 2,
+    }),
+  )
+  .map(([root, links, flags]) => applyFlags(linkContainers(root, links), flags));
 
 /** How many runs each property makes. Set `FUZZ_RUNS` to search longer. */
 export const NUM_RUNS = Number(process.env.FUZZ_RUNS) || 200;
