@@ -121,6 +121,46 @@ function handleChildPromises(values: unknown[]): void {
   }
 }
 
+/**
+ * Marks every promise reachable through data properties, arrays, maps and
+ * sets as handled. A stream event that waits for earlier events parses late,
+ * so a promise inside it could reject before the walk reaches it. Accessors
+ * are skipped so a getter still runs once, during the walk.
+ */
+function handleNestedPromises(
+  value: unknown,
+  depthLeft: number,
+  seen: Set<unknown> = new Set(),
+): void {
+  if (typeof value !== 'object' || value === null || depthLeft <= 0 || seen.has(value)) {
+    return;
+  }
+  seen.add(value);
+  if (value instanceof Promise) {
+    Promise.prototype.then.call(value, NIL, ignoreRejection);
+    return;
+  }
+  if (value instanceof Map) {
+    for (const [key, entry] of Map.prototype.entries.call(value)) {
+      handleNestedPromises(key, depthLeft - 1, seen);
+      handleNestedPromises(entry, depthLeft - 1, seen);
+    }
+    return;
+  }
+  if (value instanceof Set) {
+    for (const entry of Set.prototype.values.call(value)) {
+      handleNestedPromises(entry, depthLeft - 1, seen);
+    }
+    return;
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (descriptor && 'value' in descriptor) {
+      handleNestedPromises(descriptor.value, depthLeft - 1, seen);
+    }
+  }
+}
+
 // Only objects and functions can produce a Promise; awaiting a plain node
 // would still cost a microtask turn per primitive.
 type MaybeAsyncNode = SerovalNode | Promise<SerovalNode>;
@@ -480,11 +520,14 @@ function parseStreamHandle<T>(
         ended = true;
       }
       let parsing: Promise<SerovalNode>;
+      // `tail` has settled when nothing else is pending: its handler is
+      // registered before the one that decrements `unparsed`.
       if (unparsed === 1) {
         parsing = parseAsync(this, depth, value);
       } else {
-        // Keep a rejecting promise handled while it waits for its turn.
-        handleChildPromises([value]);
+        // Earlier events are still parsing. Handle the promises of this
+        // event now, since its own walk starts later.
+        handleNestedPromises(value, this.base.depthLimit);
         parsing = tail.then(async () => parseAsync(this, depth, value));
       }
       tail = parsing.then(NIL, ignoreRejection);
