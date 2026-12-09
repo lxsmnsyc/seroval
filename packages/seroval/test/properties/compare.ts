@@ -171,9 +171,12 @@ function findObjectDifference(
   if (expected instanceof Error) {
     const error = actual as Error;
     // A class that seroval does not know comes back as its built-in base, and
-    // the name is the one the error shows.
+    // the name is the one the error shows. An own name is sent as it is, even
+    // when it is the name of the base.
     const name =
-      expected.name === getBaseName(expected) ? expected.constructor.name : expected.name;
+      !Object.hasOwn(expected, 'name') && expected.name === getBaseName(expected)
+        ? expected.constructor.name
+        : expected.name;
     if (error.name !== name) {
       return `${path}: name ${JSON.stringify(error.name)} instead of ${JSON.stringify(name)}`;
     }
