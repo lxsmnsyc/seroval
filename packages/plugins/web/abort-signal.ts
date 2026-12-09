@@ -217,10 +217,22 @@ const AbortSignalPlugin = /* @__PURE__ */ createPlugin<
     },
     validate: { controller: /* @__PURE__ */ v.optional(/* @__PURE__ */ v.instanceOf(Promise)) },
     deserialize(data) {
-      if ('reason' in data) {
-        return AbortSignal.abort(data.reason);
+      // A payload that is not an object, or that has neither field, comes from
+      // a forged encoder: `in` and `then` would throw a raw TypeError.
+      const payload: unknown = data;
+      if (payload !== null && typeof payload === 'object') {
+        if ('reason' in payload) {
+          return AbortSignal.abort(payload.reason);
+        }
+        const controller: unknown = Reflect.get(payload, 'controller');
+        if (controller instanceof Promise) {
+          return PROMISE_TO_ABORT_SIGNAL(controller).signal;
+        }
       }
-      return PROMISE_TO_ABORT_SIGNAL(data.controller).signal;
+      throw new SerovalMalformedNodeError(
+        undefined,
+        'AbortSignal payload has neither a reason nor a controller',
+      );
     },
   },
 });
