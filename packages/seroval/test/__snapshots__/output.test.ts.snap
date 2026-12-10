@@ -318,11 +318,11 @@ exports[`output > Uint8Array > serialize 1`] = `
 })("AQL/"),0,3)"
 `;
 
-exports[`output > aggregate error > crossSerialize 1`] = `"$R[0]=Object.assign(new AggregateError([],"many"),{name:"AggregateError",errors:$R[1]=[$R[2]=new RangeError("inner")]})"`;
+exports[`output > aggregate error > crossSerialize 1`] = `"$R[0]=Object.assign(new AggregateError([],"many"),{errors:$R[1]=[$R[2]=new RangeError("inner")]})"`;
 
-exports[`output > aggregate error > crossSerialize with a scope 1`] = `"($R=>$R[0]=Object.assign(new AggregateError([],"many"),{name:"AggregateError",errors:$R[1]=[$R[2]=new RangeError("inner")]}))($R["example"])"`;
+exports[`output > aggregate error > crossSerialize with a scope 1`] = `"($R=>$R[0]=Object.assign(new AggregateError([],"many"),{errors:$R[1]=[$R[2]=new RangeError("inner")]}))($R["example"])"`;
 
-exports[`output > aggregate error > serialize 1`] = `"Object.assign(new AggregateError([],"many"),{name:"AggregateError",errors:[new RangeError("inner")]})"`;
+exports[`output > aggregate error > serialize 1`] = `"Object.assign(new AggregateError([],"many"),{errors:[new RangeError("inner")]})"`;
 
 exports[`output > array > crossSerialize 1`] = `"$R[0]=[1,"two",null]"`;
 
