@@ -2,8 +2,7 @@
 import fc from 'fast-check';
 import { Readable } from 'node:stream';
 import { describe, it } from 'vitest';
-import { FUZZ_PARAMETERS, valueArb } from '../../../seroval/test/properties/arbitraries';
-import { asyncRootArb, buildAsyncValue } from '../../../seroval/test/properties/async-values';
+import { FUZZ_PARAMETERS } from '../../../seroval/test/properties/arbitraries';
 import { fromBinaryStream, toBinaryStream } from '../../src/binary';
 import type { Message } from '../../src/frame';
 import { SerovalTransportError, encodeFrame } from '../../src/frame';
@@ -25,6 +24,7 @@ import {
   settleWithin,
   split,
 } from './support';
+import { asyncRootArb, buildAsyncValue, valueArb } from './generators';
 
 // The `js` format is left out on purpose: its reader runs the messages with
 // `eval`, so it is only for input from a trusted writer and is not fuzzed.

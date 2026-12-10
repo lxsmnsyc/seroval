@@ -17,10 +17,11 @@ import {
   SerovalUnsupportedNodeError,
   SerovalUnsupportedTypeError,
 } from '../../src';
-import { FUZZ_PARAMETERS, isAdoptedValue, valueArb } from './arbitraries';
+import { FUZZ_PARAMETERS, isAdoptedValue } from './arbitraries';
 import { cutsArb, decode, encode, split } from './binary';
 import { byteMutationsArb, join, mutateBytes } from './mutations';
 import { isExpectedError, snapshotPrototypes } from './safety';
+import { valueArb } from './source';
 
 // The binary `deserialize` must withstand untrusted bytes. See `safety.ts` for
 // what that means. It must also settle, and leave no unhandled rejection.

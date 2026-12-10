@@ -12,7 +12,7 @@ import {
 } from '../../src';
 import { FUZZ_PARAMETERS, NUM_RUNS } from './arbitraries';
 import { cutsArb, decode, encode, settleWithin, split } from './binary';
-import findDifference from './compare';
+import { findDifference } from './source';
 
 // Payloads that are large rather than deep: more shared references than the
 // short identifiers cover, more cycle assignments than one chain holds, and

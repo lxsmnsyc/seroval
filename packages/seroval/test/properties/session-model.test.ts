@@ -8,9 +8,9 @@ import {
   createStream,
   isStream,
 } from '../../src';
-import { FUZZ_PARAMETERS, isAdoptedValue, valueArb } from './arbitraries';
+import { FUZZ_PARAMETERS, isAdoptedValue } from './arbitraries';
 import { settleWithin } from './binary';
-import findDifference from './compare';
+import { findDifference, valueArb } from './source';
 
 // A model test of the binary deserializer session. A run serializes payloads
 // at the same time with one `refs` map, then pushes their bytes in the order

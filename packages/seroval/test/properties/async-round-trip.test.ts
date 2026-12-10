@@ -12,8 +12,9 @@ import {
   toJSONAsync,
 } from '../../src';
 import { FUZZ_PARAMETERS } from './arbitraries';
-import { type AsyncRoot, asyncRootArb, buildAsyncValue, findAsyncDifference } from './async-values';
+import type { AsyncRoot } from './async-values';
 import { cutsArb, decode, encode, settleWithin, split } from './binary';
+import { asyncRootArb, buildAsyncValue, findAsyncDifference } from './source';
 
 // Promises, streams and async iterables, settled before or while each mode
 // serializes them, must decode to values that settle the same way.

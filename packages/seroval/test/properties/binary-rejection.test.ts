@@ -1,8 +1,9 @@
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SerovalError, SerovalUnsupportedTypeError, createReference } from '../../src';
-import { FUZZ_PARAMETERS, valueArb } from './arbitraries';
+import { FUZZ_PARAMETERS } from './arbitraries';
 import { decode, encode, settleWithin } from './binary';
+import { valueArb } from './source';
 
 // Values that binary mode must refuse, and payloads that name a reference the
 // receiver does not have.

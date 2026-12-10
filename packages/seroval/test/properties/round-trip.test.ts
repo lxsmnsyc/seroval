@@ -16,9 +16,8 @@ import {
   toJSON,
   toJSONAsync,
 } from '../../src';
-import { FUZZ_PARAMETERS, createSharedEntryMap, isAdoptedValue, valueArb } from './arbitraries';
-
-import findDifference from './compare';
+import { FUZZ_PARAMETERS, createSharedEntryMap, isAdoptedValue } from './arbitraries';
+import { findDifference, valueArb } from './source';
 
 const SHARED_ENTRY_PARAMETERS = { ...FUZZ_PARAMETERS, examples: [[createSharedEntryMap()]] };
 

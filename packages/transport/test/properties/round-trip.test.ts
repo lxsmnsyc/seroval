@@ -1,18 +1,8 @@
 import fc from 'fast-check';
 import { createReference } from 'seroval';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  FUZZ_PARAMETERS,
-  isAdoptedValue,
-  valueArb,
-} from '../../../seroval/test/properties/arbitraries';
-import {
-  type AsyncRoot,
-  asyncRootArb,
-  buildAsyncValue,
-  findAsyncDifference,
-} from '../../../seroval/test/properties/async-values';
-import findDifference from '../../../seroval/test/properties/compare';
+import { FUZZ_PARAMETERS, isAdoptedValue } from '../../../seroval/test/properties/arbitraries';
+import type { AsyncRoot } from '../../../seroval/test/properties/async-values';
 import { SHAREABLE, carrierArb, connect, formatArb } from './pipelines';
 import type { Message } from '../../src/message';
 import { createBinaryReader, createBinaryWriter } from '../../src/binary';
@@ -20,6 +10,13 @@ import { createJSONReader, createJSONWriter } from '../../src';
 import { SerovalTransportError } from '../../src/message';
 import { toResponse } from '../../src/web';
 import { settleWithin } from './support';
+import {
+  asyncRootArb,
+  buildAsyncValue,
+  findAsyncDifference,
+  findDifference,
+  valueArb,
+} from './generators';
 
 // The messages of the JS format declare `$R` on `self`, which Node does not define.
 beforeAll(() => {

@@ -15,9 +15,5 @@ export default defineConfig({
   platform: 'neutral',
   target: 'es2020',
   dts: true,
-  // The tests are not part of the build. The property tests import the test
-  // helpers of `packages/seroval`, which would make the declaration build write
-  // files next to the core's sources.
-  tsconfig: './tsconfig.build.json',
   format: ['esm', 'cjs'],
 });

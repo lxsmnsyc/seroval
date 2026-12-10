@@ -21,13 +21,13 @@ import {
   toCrossJSONStream,
   toJSON,
 } from '../../src';
-import { FUZZ_PARAMETERS, REFERENCES, valueArb } from './arbitraries';
+import { FUZZ_PARAMETERS } from './arbitraries';
 import { SerovalNodeType } from '../../src/core/constants';
 import { createArrayNode, createIndexedValueNode } from '../../src/core/base-primitives';
 import { mutate, mutationsArb } from './mutations';
-import { asyncRootArb, buildAsyncValue } from './async-values';
 import { settleWithin } from './binary';
 import { isExpectedError, snapshotPrototypes } from './safety';
+import { REFERENCES, asyncRootArb, buildAsyncValue, valueArb } from './source';
 
 // `fromJSON` and `fromCrossJSON` must withstand untrusted input. See
 // `safety.ts` for what that means.

@@ -2,12 +2,7 @@
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
 import { FUZZ_PARAMETERS } from '../../../seroval/test/properties/arbitraries';
-import {
-  type AsyncRoot,
-  asyncRootArb,
-  buildAsyncValue,
-  findAsyncDifference,
-} from '../../../seroval/test/properties/async-values';
+import type { AsyncRoot } from '../../../seroval/test/properties/async-values';
 import { createBinaryReader, createBinaryWriter } from '../../src/binary';
 import { createJSONReader, createJSONWriter } from '../../src';
 import { toCrossJSON } from 'seroval';
@@ -15,6 +10,7 @@ import type { Reader } from '../../src';
 import { SerovalTransportError } from '../../src/message';
 import type { Message } from '../../src/message';
 import { settleAll, settleWithin, tick } from './support';
+import { asyncRootArb, buildAsyncValue, findAsyncDifference } from './generators';
 
 // Many values share one reader and one writer. Each value may be cancelled by
 // either side, and its promise may be requested at any time.

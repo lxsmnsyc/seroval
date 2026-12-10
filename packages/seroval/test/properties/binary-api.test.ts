@@ -8,10 +8,16 @@ import {
   createPlugin,
   createStream,
 } from '../../src';
-import { FUZZ_PARAMETERS, binaryArb, valueArb } from './arbitraries';
-import { type AsyncRoot, asyncRootArb, buildAsyncValue, findAsyncDifference } from './async-values';
+import { FUZZ_PARAMETERS, binaryArb } from './arbitraries';
+import type { AsyncRoot } from './async-values';
 import { cutsArb, decode, encode, settleWithin, split } from './binary';
-import findDifference from './compare';
+import {
+  asyncRootArb,
+  buildAsyncValue,
+  findAsyncDifference,
+  findDifference,
+  valueArb,
+} from './source';
 
 // The binary entry point's own API: abort signals, the pending count, a late
 // failure in a session, plugin stream sources and size limits. The session
