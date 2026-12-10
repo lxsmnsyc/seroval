@@ -1,4 +1,4 @@
-import { type Plugin, createReference } from 'seroval';
+import { createReference } from 'seroval';
 import { vi } from 'vitest';
 import { REFERENCE_IDS } from '../../../seroval/test/properties/arbitraries';
 import {
@@ -48,7 +48,7 @@ class StubImageData {
 vi.stubGlobal('ImageData', StubImageData);
 
 // oxlint-disable-next-line typescript/no-explicit-any -- The plugins differ in the type they handle.
-export type AnyPlugin = Plugin<any, any, any>;
+export type AnyPlugin = any;
 
 // A subclass goes before its base class, because the first plugin that
 // matches the value is the one that handles it.

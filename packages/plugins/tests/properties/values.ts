@@ -324,12 +324,23 @@ const ASYNC_ARBS = [...STREAM_ARBS, blobArb, fileArb, fileFormDataArb];
 /** Values that the synchronous modes keep: no stream, no body, no bytes to read. */
 export const syncPluginArb: fc.Arbitrary<unknown> = fc.oneof(...SYNC_ARBS);
 
-/** The values whose binary payload a forged payload is made from. */
+/**
+ * The values whose binary payload a forged payload is made from. Each plugin
+ * has the same weight, so a plugin with a small payload gets as many forged
+ * payloads as one with a body.
+ */
 export const payloadSourceArb: fc.Arbitrary<unknown> = fc.oneof(
-  settledPluginArb,
+  headersArb,
+  urlArb,
+  searchParamsArb,
+  eventArb,
+  customEventArb,
+  domExceptionArb,
+  imageDataArb,
+  fc.oneof(textFormDataArb, fileFormDataArb),
+  abortedSignalArb,
   blobArb,
   fileArb,
-  fileFormDataArb,
   requestArb,
   responseArb,
   streamArb,

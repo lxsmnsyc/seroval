@@ -1,4 +1,4 @@
-import { type Plugin, crossSerialize, crossSerializeAsync, serialize } from 'seroval';
+import { crossSerialize, crossSerializeAsync, serialize } from 'seroval';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AbortSignalPlugin,
@@ -36,7 +36,7 @@ class StubImageData {
 vi.stubGlobal('ImageData', StubImageData);
 
 // oxlint-disable-next-line typescript/no-explicit-any -- The plugins differ in the type they handle.
-type AnyPlugin = Plugin<any, any, any>;
+type AnyPlugin = any;
 
 const FORM_DATA = new FormData();
 FORM_DATA.set('hello', 'world');

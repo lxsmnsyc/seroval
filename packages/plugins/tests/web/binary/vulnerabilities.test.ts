@@ -191,6 +191,15 @@ describe('plugin binary hostile payloads', () => {
       expect(result.value?.get('__proto__')).toBe('polluted');
       expect(({} as unknown as Record<string, unknown>).polluted).toBeUndefined();
     });
+    it('rejects a value that is not a string', async () => {
+      const result = await deliver<URLSearchParams>(
+        'seroval-plugins/web/URLSearchParams',
+        { value: [['a', 'b']] },
+        [URLSearchParamsPlugin],
+      );
+      expect(result.ok).toBe(false);
+      expect(result.errors[0]).toBeInstanceOf(SerovalPluginValidationError);
+    });
   });
 
   describe('FormData', () => {
@@ -203,6 +212,16 @@ describe('plugin binary hostile payloads', () => {
       expect(result.ok).toBe(true);
       expect(result.value?.get('__proto__')).toBe('polluted');
       expect(({} as unknown as Record<string, unknown>).polluted).toBeUndefined();
+    });
+
+    it('rejects an entry with more than two items', async () => {
+      const result = await deliver<FormData>(
+        'seroval-plugins/web/FormData',
+        { entries: [['key', 'value', 'extra']] },
+        [FormDataPlugin],
+      );
+      expect(result.ok).toBe(false);
+      expect(result.errors[0]).toBeInstanceOf(SerovalPluginValidationError);
     });
 
     it('rejects entries that are not pairs', async () => {
@@ -607,6 +626,54 @@ describe('plugin binary shared payloads', () => {
       [payload, payload],
       [RequestPlugin, HeadersPlugin],
     );
+    expect(hasSharedError(errors)).toBe(true);
+  });
+
+  it('refuses two Response values on one body', async () => {
+    const body = new ArrayBuffer(4);
+    const errors = await deliverShared(
+      ResponsePlugin.tag,
+      [
+        { body, options: {} },
+        { body, options: {} },
+      ],
+      [ResponsePlugin],
+    );
+    expect(hasSharedError(errors)).toBe(true);
+  });
+
+  it('refuses two Response values on one payload without headers', async () => {
+    const payload = { body: null, options: {} };
+    const errors = await deliverShared(ResponsePlugin.tag, [payload, payload], [ResponsePlugin]);
+    expect(hasSharedError(errors)).toBe(true);
+  });
+
+  it('refuses two Request values on one body', async () => {
+    const body = new ArrayBuffer(4);
+    const errors = await deliverShared(
+      RequestPlugin.tag,
+      [
+        { url: 'https://example.com', options: { method: 'POST', body } },
+        { url: 'https://example.com', options: { method: 'POST', body } },
+      ],
+      [RequestPlugin],
+    );
+    expect(hasSharedError(errors)).toBe(true);
+  });
+
+  it('refuses two FormData values on one entry list', async () => {
+    const entries = [['a', 'b']];
+    const errors = await deliverShared(
+      FormDataPlugin.tag,
+      [{ entries }, { entries }],
+      [FormDataPlugin],
+    );
+    expect(hasSharedError(errors)).toBe(true);
+  });
+
+  it('refuses two Headers values on one entry list', async () => {
+    const value = [['a', 'b']];
+    const errors = await deliverShared(HeadersPlugin.tag, [{ value }, { value }], [HeadersPlugin]);
     expect(hasSharedError(errors)).toBe(true);
   });
 

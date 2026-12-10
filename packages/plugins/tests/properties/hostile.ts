@@ -1,7 +1,7 @@
 // oxlint-disable no-unsafe-type-assertion -- The generators build malformed input on purpose.
 import fc from 'fast-check';
 import { createReference, createStream } from 'seroval';
-import { PLUGINS } from './plugins';
+import { type AnyPlugin, PLUGINS } from './plugins';
 import { payloadSourceArb, settledPluginArb } from './values';
 
 // Input that an attacker could send to a plugin: a payload under the tag of a
@@ -299,7 +299,7 @@ export function getTag(plugin: unknown): string {
 export function forgePlugin(
   tag: string,
   data: unknown,
-): { sentinel: object; plugins: unknown[]; forged: object } {
+): { sentinel: object; plugins: AnyPlugin[]; forged: object } {
   const sentinel = {};
   const forged = {
     tag,
@@ -325,7 +325,7 @@ export function forgePlugin(
     },
   };
   // The real plugin of that tag is replaced, and the others stay to encode what is in the payload.
-  const plugins: unknown[] = [forged];
+  const plugins: AnyPlugin[] = [forged];
   for (const plugin of PLUGINS) {
     if (getTag(plugin) !== tag) {
       plugins.push(plugin);
