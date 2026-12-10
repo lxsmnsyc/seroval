@@ -73,19 +73,78 @@ interface AsyncIteratorInstance {
 // not retained. Absent, every listener gets the full history.
 export const STREAM_CONSTRUCTOR = (live?: number) => {
   const buffer: unknown[] = [];
-  const listeners: (StreamListener<unknown> | undefined)[] = [];
+  let listeners: (StreamListener<unknown> | undefined)[] = [];
   let alive = true;
   let success = false;
   let count = 0;
+  // Depth of `next` dispatches in progress (see Stream).
+  let dispatching = 0;
   const internal = {
-    flush(value: unknown, mode: keyof StreamListener<unknown>, x?: number) {
-      live! > 1 || buffer.push(value);
-      for (x = 0; x < count; x++) {
-        const listener = listeners[x];
+    trim() {
+      while (count > 0 && !listeners[count - 1]) {
+        count--;
+      }
+      listeners.length = count;
+    },
+    send(
+      list: (StreamListener<unknown> | undefined)[],
+      size: number,
+      value: unknown,
+      mode: keyof StreamListener<unknown>,
+      x?: number,
+      failed?: boolean,
+      error?: unknown,
+      listener?: StreamListener<unknown>,
+    ) {
+      for (x = 0; x < size; x++) {
+        if (mode === 'next' && !alive) {
+          break;
+        }
+        listener = list[x];
         if (listener) {
-          listener[mode](value);
+          try {
+            listener[mode](value);
+          } catch (cause) {
+            if (!failed) {
+              failed = true;
+              error = cause;
+            }
+          }
         }
       }
+      if (failed) {
+        throw error;
+      }
+    },
+    flush(value: unknown) {
+      if (!(live! > 1)) {
+        buffer.push(value);
+      }
+      dispatching++;
+      try {
+        internal.send(listeners, count, value, 'next');
+      } finally {
+        if (!--dispatching) {
+          internal.trim();
+        }
+      }
+    },
+    end(
+      value: unknown,
+      ok: boolean,
+      list?: (StreamListener<unknown> | undefined)[],
+      size?: number,
+    ) {
+      if (!(live! > 1)) {
+        buffer.push(value);
+      }
+      list = listeners;
+      size = count;
+      alive = false;
+      success = ok;
+      listeners = [];
+      count = 0;
+      internal.send(list, size, value, ok ? 'return' : 'throw');
     },
     up(listener: StreamListener<unknown>, x?: number, z?: number, current?: unknown) {
       for (x = 0, z = buffer.length; x < z; x++) {
@@ -104,9 +163,13 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
       }
       let subscribed = alive;
       if (alive) {
-        for (temp = 0; temp < count; temp++) {
-          if (!listeners[temp]) {
-            break;
+        if (dispatching) {
+          temp = count;
+        } else {
+          for (temp = 0; temp < count; temp++) {
+            if (!listeners[temp]) {
+              break;
+            }
           }
         }
         if (temp === count) {
@@ -123,10 +186,9 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
         if (alive && subscribed) {
           subscribed = false;
           listeners[temp] = undefined;
-          while (count > 0 && !listeners[count - 1]) {
-            count--;
+          if (!dispatching) {
+            internal.trim();
           }
-          listeners.length = count;
         }
       };
     },
@@ -138,23 +200,17 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
     },
     next(value: unknown) {
       if (alive) {
-        internal.flush(value, 'next');
+        internal.flush(value);
       }
     },
     throw(value: unknown) {
       if (alive) {
-        internal.flush(value, 'throw');
-        alive = false;
-        success = false;
-        listeners.length = 0;
+        internal.end(value, false);
       }
     },
     return(value: unknown) {
       if (alive) {
-        internal.flush(value, 'return');
-        alive = false;
-        success = true;
-        listeners.length = 0;
+        internal.end(value, true);
       }
     },
   };

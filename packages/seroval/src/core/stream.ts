@@ -32,6 +32,10 @@ export class Stream<T> {
   private alive = true;
   private success = false;
   private count = 0;
+  // Depth of `next` dispatches in progress. While it is above 0, unsubscribing
+  // leaves the slot empty and a new listener takes a fresh slot, so the
+  // dispatch loop sees neither a listener added during it nor a reused slot.
+  private dispatching = 0;
   // 1 marks a live receiver: it drops its buffer after the first listener.
   // 2 marks one that has been consumed.
   private live: number | undefined;
@@ -40,11 +44,73 @@ export class Stream<T> {
     this.live = live;
   }
 
-  private flush(value: unknown, mode: 'next' | 'throw' | 'return'): void {
-    this.live! > 1 || this.buffer.push(value);
-    for (let x = 0; x < this.count; x++) {
-      this.listeners[x]?.[mode](value as T);
+  private trim(): void {
+    while (this.count > 0 && !this.listeners[this.count - 1]) {
+      this.count--;
     }
+    this.listeners.length = this.count;
+  }
+
+  // Calls every listener, even after one throws, then rethrows the first error.
+  // A `next` dispatch stops when a listener ended the stream, because every
+  // listener has received the end event by then.
+  private send(
+    list: (StreamListener<T> | undefined)[],
+    size: number,
+    value: unknown,
+    mode: 'next' | 'throw' | 'return',
+  ): void {
+    let failed = false;
+    let error: unknown;
+    for (let x = 0; x < size; x++) {
+      if (mode === 'next' && !this.alive) {
+        break;
+      }
+      const listener = list[x];
+      if (listener) {
+        try {
+          listener[mode](value as T);
+        } catch (cause) {
+          if (!failed) {
+            failed = true;
+            error = cause;
+          }
+        }
+      }
+    }
+    if (failed) {
+      throw error;
+    }
+  }
+
+  private flush(value: unknown): void {
+    if (!(this.live! > 1)) {
+      this.buffer.push(value);
+    }
+    // Only the listeners present now get the value. Later ones replay it.
+    this.dispatching++;
+    try {
+      this.send(this.listeners, this.count, value, 'next');
+    } finally {
+      if (!--this.dispatching) {
+        this.trim();
+      }
+    }
+  }
+
+  // Ends the stream before calling any listener, so a listener that throws
+  // cannot leave it open.
+  private end(value: unknown, success: boolean): void {
+    if (!(this.live! > 1)) {
+      this.buffer.push(value);
+    }
+    const list = this.listeners;
+    const size = this.count;
+    this.alive = false;
+    this.success = success;
+    this.listeners = [];
+    this.count = 0;
+    this.send(list, size, value, success ? 'return' : 'throw');
   }
 
   private replay(listener: StreamListener<T>): void {
@@ -65,9 +131,13 @@ export class Stream<T> {
     let subscribed = this.alive;
     let temp = 0;
     if (subscribed) {
-      for (; temp < this.count; temp++) {
-        if (!this.listeners[temp]) {
-          break;
+      if (this.dispatching) {
+        temp = this.count;
+      } else {
+        for (; temp < this.count; temp++) {
+          if (!this.listeners[temp]) {
+            break;
+          }
         }
       }
       if (temp === this.count) {
@@ -84,10 +154,9 @@ export class Stream<T> {
       if (this.alive && subscribed) {
         subscribed = false;
         this.listeners[temp] = undefined;
-        while (this.count > 0 && !this.listeners[this.count - 1]) {
-          this.count--;
+        if (!this.dispatching) {
+          this.trim();
         }
-        this.listeners.length = this.count;
       }
     };
   }
@@ -108,25 +177,19 @@ export class Stream<T> {
 
   next(value: T): void {
     if (this.alive) {
-      this.flush(value, 'next');
+      this.flush(value);
     }
   }
 
   throw(value: unknown): void {
     if (this.alive) {
-      this.flush(value, 'throw');
-      this.alive = false;
-      this.success = false;
-      this.listeners.length = 0;
+      this.end(value, false);
     }
   }
 
   return(value: T): void {
     if (this.alive) {
-      this.flush(value, 'return');
-      this.alive = false;
-      this.success = true;
-      this.listeners.length = 0;
+      this.end(value, true);
     }
   }
 }

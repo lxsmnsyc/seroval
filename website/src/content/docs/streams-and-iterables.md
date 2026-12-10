@@ -75,6 +75,10 @@ stream.return('done');
 
 A stream ends after `throw` or `return`. Later calls do nothing.
 
+A listener receives each value once. A listener added from inside a `next` callback gets the values sent so far, including the one being delivered, and then only later values. A listener removed during a `next` call does not receive that value.
+
+If a listener throws, the other listeners still get the event. After all of them have run, `next`, `throw` or `return` throws the first error to its caller. This holds for `throw` and `return` too: the stream ends before any listener runs, so a listener that throws does not keep it open. A listener that throws from `next` does not end the stream either.
+
 With `crossSerializeStream`, each call to the stream becomes one chunk:
 
 ```js
