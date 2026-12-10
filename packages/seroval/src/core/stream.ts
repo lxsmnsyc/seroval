@@ -14,10 +14,16 @@ export interface StreamListener<T> {
   return(value: T): void;
 }
 
+// One subscription. Unsubscribing clears `listener` instead of removing the entry,
+// so an event being delivered keeps its place in the list.
+interface Subscription<T> {
+  listener: StreamListener<T> | undefined;
+}
+
 type PendingEvent<T> = [
   mode: 'next' | 'throw' | 'return',
   value: unknown,
-  list: (StreamListener<T> | undefined)[],
+  list: Subscription<T>[],
   size: number,
 ];
 
@@ -50,21 +56,36 @@ function fireListener<T>(
  */
 export class Stream<T> {
   private readonly buffer: unknown[] = [];
-  private listeners: (StreamListener<T> | undefined)[] = [];
+  private listeners: Subscription<T>[] = [];
   // Events sent while another one is being delivered.
   private readonly queue: PendingEvent<T>[] = [];
   private alive = true;
   private success = false;
-  // Whether events are being delivered. While it is set, unsubscribing leaves
-  // the slot empty and a new listener takes a fresh slot, so an event never
-  // reaches a listener added after it or a slot that was reused.
+  // Whether events are being delivered. While it is set, unsubscribing only
+  // clears the entry and a new listener is appended, so an event never reaches
+  // a listener added after it. The list is packed once delivery stops.
   private busy = false;
+  // Unsubscribed entries still in `listeners`.
+  private dead = 0;
   // 1 marks a live receiver: it drops its buffer after the first listener.
   // 2 marks one that has been consumed.
   private live: number | undefined;
 
   constructor(live?: number) {
     this.live = live;
+  }
+
+  // Drops the unsubscribed entries. Only while no event is being delivered.
+  private pack(): void {
+    let kept = 0;
+    for (let x = 0; x < this.listeners.length; x++) {
+      const entry = this.listeners[x];
+      if (entry.listener) {
+        this.listeners[kept++] = entry;
+      }
+    }
+    this.listeners.length = kept;
+    this.dead = 0;
   }
 
   // Records the event and delivers it. An event sent from inside a listener
@@ -82,6 +103,7 @@ export class Stream<T> {
       this.alive = false;
       this.success = mode === 'return';
       this.listeners = [];
+      this.dead = 0;
     }
     if (this.busy) {
       this.queue.push([mode, value, list, size]);
@@ -91,7 +113,7 @@ export class Stream<T> {
     let failure: [unknown] | undefined;
     for (;;) {
       for (let x = 0; x < size; x++) {
-        const listener = list[x];
+        const listener = list[x].listener;
         if (listener) {
           const caught = fireListener(listener, mode, value);
           failure ??= caught;
@@ -103,6 +125,9 @@ export class Stream<T> {
       [mode, value, list, size] = this.queue.shift()!;
     }
     this.busy = false;
+    if (this.dead) {
+      this.pack();
+    }
     if (failure) {
       throw failure[0];
     }
@@ -123,14 +148,10 @@ export class Stream<T> {
       const caught = fireListener(listener, mode, this.buffer[x]);
       failure ??= caught;
     }
-    let subscribed = this.alive;
-    let temp = 0;
-    if (subscribed) {
-      temp = this.busy ? -1 : this.listeners.indexOf(undefined);
-      if (temp < 0) {
-        temp = this.listeners.length;
-      }
-      this.listeners[temp] = listener;
+    let entry: Subscription<T> | undefined;
+    if (this.alive) {
+      entry = { listener };
+      this.listeners.push(entry);
     }
     if (this.live) {
       this.live = 2;
@@ -140,13 +161,11 @@ export class Stream<T> {
       throw failure[0];
     }
     return () => {
-      if (this.alive && subscribed) {
-        subscribed = false;
-        this.listeners[temp] = undefined;
+      if (this.alive && entry?.listener) {
+        entry.listener = undefined;
+        this.dead++;
         if (!this.busy) {
-          while (this.listeners.length && !this.listeners[this.listeners.length - 1]) {
-            this.listeners.pop();
-          }
+          this.pack();
         }
       }
     };

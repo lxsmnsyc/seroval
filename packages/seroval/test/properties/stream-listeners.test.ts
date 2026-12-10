@@ -201,6 +201,13 @@ function checkInstance(instance: Instance, sent: Event[], ended: boolean): void 
   if (ended && !instance.removedBeforeEnd) {
     expect(ends).toBe(1);
   }
+  // A listener gets the events from the start, in order and without a gap. One
+  // that was removed before the end gets a prefix. Any other gets all of them.
+  if (instance.removedBeforeEnd) {
+    expect(instance.events).toEqual(sent.slice(0, instance.events.length));
+  } else {
+    expect(instance.events).toEqual(sent);
+  }
 }
 
 describe('stream listeners', () => {

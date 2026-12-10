@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Stream, createStream } from '../src';
+import { type Stream, createStream, serialize } from '../src';
 import type { StreamListener } from '../src/core/stream';
 import { SERIALIZED_STREAM_CONSTRUCTOR, STREAM_CONSTRUCTOR } from '../src/core/constructors';
 
@@ -42,6 +42,39 @@ function record(
       if (fail && (!only || only === 'throw')) {
         throw fail;
       }
+    },
+  };
+}
+
+// Counts the subscription entries a stream holds. The class keeps them in a
+// field. The constructor keeps them in a closure, so its array is caught as it
+// receives its first entry.
+function spyOnSubscriptions(stream: Stream<unknown>): { count(): number; stop(): void } {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- reads a private field of the class.
+  const field = (stream as unknown as { listeners?: unknown[] }).listeners;
+  if (field) {
+    return {
+      count: () => field.length,
+      stop() {},
+    };
+  }
+  let held: unknown[] | undefined;
+  const original = Array.prototype.push;
+  // vi.spyOn would call push itself while tracking, so the method is swapped by hand.
+  // oxlint-disable-next-line eslint/no-extend-native -- restored by stop().
+  Array.prototype.push = function push(this: unknown[], ...items: unknown[]): number {
+    const [first] = items;
+    if (items.length === 1 && typeof first === 'object' && first !== null && 'l' in first) {
+      // oxlint-disable-next-line typescript/no-this-alias -- keeps the array that receives the entry.
+      held = this;
+    }
+    return original.apply(this, items);
+  };
+  return {
+    count: () => held?.length ?? Infinity,
+    stop() {
+      // oxlint-disable-next-line eslint/no-extend-native -- puts the method back.
+      Array.prototype.push = original;
     },
   };
 }
@@ -213,5 +246,80 @@ describe.each(IMPLEMENTATIONS)('%s', (_name, make) => {
       throw() {},
     });
     expect(log).toEqual([['return', 99]]);
+  });
+
+  it('ignores extra arguments to on', () => {
+    const plain = make();
+    const extra = make();
+    const a: unknown[] = [];
+    const b: unknown[] = [];
+    for (const s of [plain, extra]) {
+      s.next(1);
+      s.next(2);
+      s.next(3);
+    }
+    plain.on(record(a, 'L'));
+    (extra.on as (listener: StreamListener<unknown>, start: number) => () => void)(
+      record(b, 'L'),
+      2,
+    );
+    expect(b).toEqual(a);
+    expect(a).toHaveLength(3);
+  });
+
+  it('keeps the listener list bounded when a listener resubscribes during next', () => {
+    const s = make();
+    const quiet = { next() {}, return() {}, throw() {} };
+    let off: (() => void) | undefined;
+    const spy = spyOnSubscriptions(s);
+    try {
+      off = s.on(quiet);
+      s.on({
+        next() {
+          off?.();
+          off = s.on(quiet);
+        },
+        return() {},
+        throw() {},
+      });
+      for (let i = 0; i < 300; i++) {
+        s.next(i);
+      }
+      expect(spy.count()).toBeLessThanOrEqual(3);
+    } finally {
+      spy.stop();
+    }
+  });
+
+  it('removes a listener after the end without effect', () => {
+    const s = make();
+    const log: unknown[] = [];
+    const off = s.on(record(log, 'A'));
+    s.next(1);
+    s.return(2);
+    off();
+    expect(log).toEqual([
+      ['A', 'next', 1],
+      ['A', 'return', 2],
+    ]);
+  });
+});
+
+describe('serialized stream', () => {
+  it('evaluates from serialize output and behaves like createStream', () => {
+    const source = createStream<number>();
+    source.next(1);
+    source.return(2);
+    // oxlint-disable-next-line eslint/no-new-func, typescript/no-implied-eval, typescript/no-unsafe-call, typescript/no-unsafe-type-assertion -- evaluates serialize output.
+    const copy = new Function(`return ${serialize({ s: source })}`)() as { s: Stream<number> };
+    const fromSource: unknown[] = [];
+    const fromCopy: unknown[] = [];
+    source.on(record(fromSource, 'L'));
+    copy.s.on(record(fromCopy, 'L'));
+    expect(fromCopy).toEqual(fromSource);
+    expect(fromCopy).toEqual([
+      ['L', 'next', 1],
+      ['L', 'return', 2],
+    ]);
   });
 });

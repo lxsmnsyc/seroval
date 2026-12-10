@@ -77,13 +77,15 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
   const q: [
     keyof StreamListener<unknown>,
     unknown,
-    (StreamListener<unknown> | undefined)[],
+    { l: StreamListener<unknown> | undefined }[],
     number,
   ][] = [];
-  let ls: (StreamListener<unknown> | undefined)[] = [];
+  let ls: { l: StreamListener<unknown> | undefined }[] = [];
   let alive = true;
   let ok = false;
   let busy = false;
+  // Unsubscribed entries still in `ls`.
+  let dead = 0;
   const internal = {
     fire(fn: StreamListener<unknown>, mode: keyof StreamListener<unknown>, value: unknown) {
       try {
@@ -93,12 +95,22 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
       }
       return undefined;
     },
+    // Drops the unsubscribed entries. Only while no event is being delivered.
+    pack(x?: number, y = 0) {
+      for (x = 0; x < ls.length; x++) {
+        if (ls[x].l) {
+          ls[y++] = ls[x];
+        }
+      }
+      ls.length = y;
+      dead = 0;
+    },
     // See `Stream.emit`.
     emit(
       mode: keyof StreamListener<unknown>,
       value: unknown,
       y?: number,
-      list?: (StreamListener<unknown> | undefined)[],
+      list?: { l: StreamListener<unknown> | undefined }[],
       size?: number,
       err?: unknown[],
       c?: unknown[],
@@ -112,6 +124,7 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
         alive = false;
         ok = mode === 'return';
         ls = [];
+        dead = 0;
       }
       if (busy) {
         q.push([mode, value, list, size]);
@@ -120,8 +133,8 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
       busy = true;
       for (;;) {
         for (y = 0; y < size; y++) {
-          if (list[y]) {
-            c = internal.fire(list[y]!, mode, value);
+          if (list[y].l) {
+            c = internal.fire(list[y].l, mode, value);
             // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- `??=` is not allowed in serialized output.
             if (!err) {
               err = c;
@@ -134,21 +147,20 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
         [mode, value, list, size] = q.shift()!;
       }
       busy = false;
+      if (dead) {
+        internal.pack();
+      }
       if (err) {
         throw err[0];
       }
     },
-  };
-  return {
-    __SEROVAL_STREAM__: true,
     on(
       fn: StreamListener<unknown>,
       x = 0,
       err?: unknown[],
       c?: unknown[],
-      temp = 0,
-      sub?: boolean,
       m?: keyof StreamListener<unknown>,
+      e?: { l: StreamListener<unknown> | undefined },
     ) {
       if (live! > 1) {
         // This function is serialized as source text, so it must not reference module bindings.
@@ -165,13 +177,9 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
           err = c;
         }
       }
-      sub = alive;
-      if (sub) {
-        temp = busy ? -1 : ls.indexOf(undefined);
-        if (temp < 0) {
-          temp = ls.length;
-        }
-        ls[temp] = fn;
+      if (alive) {
+        e = { l: fn };
+        ls.push(e);
       }
       if (live) {
         live = 2;
@@ -181,16 +189,21 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
         throw err[0];
       }
       return () => {
-        if (alive && sub) {
-          sub = false;
-          ls[temp] = undefined;
+        // oxlint-disable-next-line typescript/prefer-optional-chain -- `?.` is not allowed in serialized output.
+        if (alive && e && e.l) {
+          e.l = undefined;
+          dead++;
           if (!busy) {
-            while (ls.length && !ls[ls.length - 1]) {
-              ls.pop();
-            }
+            internal.pack();
           }
         }
       };
+    },
+  };
+  return {
+    __SEROVAL_STREAM__: true,
+    on(fn: StreamListener<unknown>) {
+      return internal.on(fn);
     },
     next(value: unknown) {
       if (alive) {
@@ -210,7 +223,9 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
   };
 };
 
-// Indentation is dropped from the output: it only adds bytes.
+// Indentation is dropped from the output: it only adds bytes. The function must
+// not contain a multi-line string, a template literal or a regular expression
+// that spans a line break, because the replacement would change them.
 export const SERIALIZED_STREAM_CONSTRUCTOR = /* @__PURE__ */ STREAM_CONSTRUCTOR.toString().replace(
   /\n\s+/g,
   '\n',
