@@ -9,7 +9,7 @@ import {
   isStream,
 } from '../../src';
 import { FUZZ_PARAMETERS, isAdoptedValue } from './arbitraries';
-import { settleWithin } from './binary';
+import { settleWithin } from './helpers';
 import { findDifference, valueArb } from './source';
 
 // A model test of the binary deserializer session. A run serializes payloads

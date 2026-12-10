@@ -13,7 +13,8 @@ import {
 } from '../../src';
 import { FUZZ_PARAMETERS } from './arbitraries';
 import type { AsyncRoot } from './async-values';
-import { cutsArb, decode, encode, settleWithin, split } from './binary';
+import { decode, encode } from './binary';
+import { cutsArb, settleWithin, split } from './helpers';
 import { asyncRootArb, buildAsyncValue, findAsyncDifference } from './source';
 
 // Promises, streams and async iterables, settled before or while each mode

@@ -10,6 +10,7 @@ import { fromJSONStream, toJSONStream } from '../../src';
 import { fromNodeStream } from '../../src/node';
 import { fromResponse, fromWebStream } from '../../src/web';
 import type { ValueReader } from '../../src/read';
+import { asyncRootArb, buildAsyncValue, valueArb } from './generators';
 import {
   type ByteMutation,
   type JSONMutation,
@@ -24,7 +25,6 @@ import {
   settleWithin,
   split,
 } from './support';
-import { asyncRootArb, buildAsyncValue, valueArb } from './generators';
 
 // The `js` format is left out on purpose: its reader runs the messages with
 // `eval`, so it is only for input from a trusted writer and is not fuzzed.

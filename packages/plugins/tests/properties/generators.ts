@@ -1,5 +1,4 @@
 import { createReference, createStream, isStream } from 'seroval';
-import type { AsyncValues } from '../../../seroval/test/properties/async-values';
 import type { FindDifference } from '../../../seroval/test/properties/compare';
 import { type Generators, createGenerators } from '../../../seroval/test/properties/generators';
 
@@ -7,10 +6,5 @@ import { type Generators, createGenerators } from '../../../seroval/test/propert
 // the copy that the plugins and the decoders under test use.
 const generators: Generators = createGenerators({ createReference, createStream, isStream });
 
-export const { REFERENCE_IDS, REFERENCES, valueArb, createValueArbWith, registerLeaf } = generators;
-
-export const asyncRootArb: AsyncValues['asyncRootArb'] = generators.asyncRootArb;
-export const buildAsyncValue: AsyncValues['buildAsyncValue'] = generators.buildAsyncValue;
-export const findAsyncDifference: AsyncValues['findAsyncDifference'] =
-  generators.findAsyncDifference;
+export const { createValueArbWith, registerLeaf } = generators;
 export const findDifference: FindDifference = generators.findDifference;

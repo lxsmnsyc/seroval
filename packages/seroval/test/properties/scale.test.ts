@@ -11,7 +11,8 @@ import {
   toJSON,
 } from '../../src';
 import { FUZZ_PARAMETERS, NUM_RUNS } from './arbitraries';
-import { cutsArb, decode, encode, settleWithin, split } from './binary';
+import { decode, encode } from './binary';
+import { cutsArb, settleWithin, split } from './helpers';
 import { findDifference } from './source';
 
 // Payloads that are large rather than deep: more shared references than the

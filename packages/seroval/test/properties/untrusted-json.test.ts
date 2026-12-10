@@ -25,7 +25,7 @@ import { FUZZ_PARAMETERS } from './arbitraries';
 import { SerovalNodeType } from '../../src/core/constants';
 import { createArrayNode, createIndexedValueNode } from '../../src/core/base-primitives';
 import { mutate, mutationsArb } from './mutations';
-import { settleWithin } from './binary';
+import { settleWithin } from './helpers';
 import { isExpectedError, snapshotPrototypes } from './safety';
 import { REFERENCES, asyncRootArb, buildAsyncValue, valueArb } from './source';
 

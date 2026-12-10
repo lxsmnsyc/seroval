@@ -3,9 +3,9 @@ import fc from 'fast-check';
 import { createStream } from 'seroval';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { FUZZ_PARAMETERS } from '../../../seroval/test/properties/arbitraries';
+import { asyncRootArb, buildAsyncValue } from './generators';
 import { carrierArb, connect, formatArb } from './pipelines';
 import { settleAll, settleWithin, tick } from './support';
-import { asyncRootArb, buildAsyncValue } from './generators';
 
 beforeAll(() => {
   (globalThis as { self?: unknown }).self = globalThis;

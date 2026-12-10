@@ -9,8 +9,8 @@ import { toCrossJSON } from 'seroval';
 import type { Reader } from '../../src';
 import { SerovalTransportError } from '../../src/message';
 import type { Message } from '../../src/message';
-import { settleAll, settleWithin, tick } from './support';
 import { asyncRootArb, buildAsyncValue, findAsyncDifference } from './generators';
+import { settleAll, settleWithin, tick } from './support';
 
 // Many values share one reader and one writer. Each value may be cancelled by
 // either side, and its promise may be requested at any time.

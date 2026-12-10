@@ -368,6 +368,7 @@ function createTree(leaf: fc.Arbitrary<unknown>): fc.Arbitrary<unknown> {
   })).tree;
 }
 
+/** How many runs each property makes. Set `FUZZ_RUNS` to search longer. */
 export const NUM_RUNS = Number(process.env.FUZZ_RUNS) || 200;
 
 /** Set `FUZZ_SEED` (and `FUZZ_PATH`) to replay a failure that fast-check reported. */
@@ -708,8 +709,6 @@ export function createArbitraries({ createReference }: ArbitrariesOptions): Arbi
       fc.oneof({ weight: 3, arbitrary: leafArb }, { weight: 2, arbitrary: extraLeaves }),
     );
   }
-
-  /** How many runs each property makes. Set `FUZZ_RUNS` to search longer. */
 
   return { REFERENCE_IDS, REFERENCES, valueArb, createValueArbWith, registerLeaf };
 }

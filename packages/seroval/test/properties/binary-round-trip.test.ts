@@ -2,7 +2,8 @@ import fc from 'fast-check';
 import { describe, it } from 'vitest';
 import { FUZZ_PARAMETERS, isAdoptedValue } from './arbitraries';
 
-import { cutsArb, decode, encode, settleWithin, split } from './binary';
+import { decode, encode } from './binary';
+import { cutsArb, settleWithin, split } from './helpers';
 import { findDifference, valueArb } from './source';
 
 const promisedValueArb = valueArb.filter((value) => !isAdoptedValue(value));

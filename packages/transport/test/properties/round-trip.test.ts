@@ -3,13 +3,6 @@ import { createReference } from 'seroval';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FUZZ_PARAMETERS, isAdoptedValue } from '../../../seroval/test/properties/arbitraries';
 import type { AsyncRoot } from '../../../seroval/test/properties/async-values';
-import { SHAREABLE, carrierArb, connect, formatArb } from './pipelines';
-import type { Message } from '../../src/message';
-import { createBinaryReader, createBinaryWriter } from '../../src/binary';
-import { createJSONReader, createJSONWriter } from '../../src';
-import { SerovalTransportError } from '../../src/message';
-import { toResponse } from '../../src/web';
-import { settleWithin } from './support';
 import {
   asyncRootArb,
   buildAsyncValue,
@@ -17,6 +10,13 @@ import {
   findDifference,
   valueArb,
 } from './generators';
+import { SHAREABLE, carrierArb, connect, formatArb } from './pipelines';
+import type { Message } from '../../src/message';
+import { createBinaryReader, createBinaryWriter } from '../../src/binary';
+import { createJSONReader, createJSONWriter } from '../../src';
+import { SerovalTransportError } from '../../src/message';
+import { toResponse } from '../../src/web';
+import { settleWithin } from './support';
 
 // The messages of the JS format declare `$R` on `self`, which Node does not define.
 beforeAll(() => {

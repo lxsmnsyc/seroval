@@ -18,7 +18,8 @@ import {
   SerovalUnsupportedTypeError,
 } from '../../src';
 import { FUZZ_PARAMETERS, isAdoptedValue } from './arbitraries';
-import { cutsArb, decode, encode, split } from './binary';
+import { decode, encode } from './binary';
+import { cutsArb, split } from './helpers';
 import { byteMutationsArb, join, mutateBytes } from './mutations';
 import { isExpectedError, snapshotPrototypes } from './safety';
 import { valueArb } from './source';

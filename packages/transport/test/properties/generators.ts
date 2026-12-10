@@ -7,8 +7,7 @@ import { type Generators, createGenerators } from '../../../seroval/test/propert
 // the copy that the transport and the decoders under test use.
 const generators: Generators = createGenerators({ createReference, createStream, isStream });
 
-export const { REFERENCE_IDS, REFERENCES, valueArb, createValueArbWith, registerLeaf } = generators;
-
+export const { valueArb } = generators;
 export const asyncRootArb: AsyncValues['asyncRootArb'] = generators.asyncRootArb;
 export const buildAsyncValue: AsyncValues['buildAsyncValue'] = generators.buildAsyncValue;
 export const findAsyncDifference: AsyncValues['findAsyncDifference'] =

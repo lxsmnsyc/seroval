@@ -12,6 +12,7 @@ import {
   toFormData,
   toFormRequest,
 } from '../../src/web';
+import { findDifference, valueArb } from './generators';
 import {
   byteMutationsArb,
   expectDecoderError,
@@ -21,7 +22,6 @@ import {
   mutateJSON,
   settleWithin,
 } from './support';
-import { findDifference, valueArb } from './generators';
 
 let thenables = 0;
 
