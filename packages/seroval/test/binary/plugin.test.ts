@@ -284,10 +284,13 @@ describe('binary Plugin', () => {
       ...VectorPlugin,
       binary: {
         serialize(value, ctx) {
-          ctx.addCleanup(cleanup);
+          ctx.addCleanup(() => {
+            cleanup();
+          });
           return { x: value.x, y: value.y };
         },
-        deserialize: VectorPlugin.binary.deserialize,
+        deserialize: (data: VectorData): Vector | Promise<Vector> =>
+          VectorPlugin.binary.deserialize(data),
       },
     });
 
