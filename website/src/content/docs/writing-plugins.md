@@ -128,6 +128,8 @@ export const PointPlugin = createPlugin({
 
 `binary.deserialize` runs once every object, array, `Map` and `Set` in `data` is filled in. Promises and streams in `data` may still be pending. `data` comes from the sender, so list a validator for each field you use in `binary.validate`. seroval checks those fields before it calls `binary.deserialize`, and throws `SerovalPluginValidationError` if one fails. What a promise in `data` resolves to is only known after you await it, so check that value yourself.
 
+If `binary.deserialize` throws, the error reaches `onError` and the rejection of `binary.deserialize` as a `SerovalDeserializationError` ([SRV016](./errors/SRV016.md)) with the original error in `cause`. A seroval error that it throws arrives unchanged.
+
 Binary mode also follows `skipPlainObjects`.
 
 Every plugin you pass to binary mode needs a `binary` section. A value that matches a plugin without one makes `binary.serialize` fail with a `TypeError`.

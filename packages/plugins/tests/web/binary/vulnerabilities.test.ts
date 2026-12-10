@@ -1,4 +1,9 @@
-import { SerovalPluginValidationError, createStream } from 'seroval';
+import {
+  SerovalDeserializationError,
+  SerovalMalformedNodeError,
+  SerovalPluginValidationError,
+  createStream,
+} from 'seroval';
 import * as binary from 'seroval/binary';
 import { describe, expect, it, vi } from 'vitest';
 import AbortSignalPlugin from '../../../web/abort-signal';
@@ -34,6 +39,13 @@ function forge(tag: string, data: unknown): { sentinel: object; plugin: AnyPlugi
     },
   };
   return { sentinel, plugin };
+}
+
+// The platform's own error reaches the caller as the cause of a seroval error,
+// as `fromJSON` reports it.
+function expectPlatformError(error: unknown, kind: ErrorConstructor): void {
+  expect(error).toBeInstanceOf(SerovalDeserializationError);
+  expect(error instanceof SerovalDeserializationError && error.cause).toBeInstanceOf(kind);
 }
 
 interface Delivery<T> {
@@ -74,7 +86,7 @@ describe('plugin binary hostile payloads', () => {
         [HeadersPlugin],
       );
       expect(result.ok).toBe(false);
-      expect(result.errors[0]).toBeInstanceOf(TypeError);
+      expectPlatformError(result.errors[0], TypeError);
     });
 
     it('refuses a header name carrying CRLF', async () => {
@@ -155,7 +167,7 @@ describe('plugin binary hostile payloads', () => {
         URLPlugin,
       ]);
       expect(result.ok).toBe(false);
-      expect(result.errors[0]).toBeInstanceOf(TypeError);
+      expectPlatformError(result.errors[0], TypeError);
     });
 
     it('rejects a non-string payload', async () => {
@@ -229,7 +241,7 @@ describe('plugin binary hostile payloads', () => {
         [ResponsePlugin],
       );
       expect(result.ok).toBe(false);
-      expect(result.errors[0]).toBeInstanceOf(RangeError);
+      expectPlatformError(result.errors[0], RangeError);
     });
 
     it('rejects a body on a null-body status', async () => {
@@ -283,7 +295,7 @@ describe('plugin binary hostile payloads', () => {
         [RequestPlugin],
       );
       expect(result.ok).toBe(false);
-      expect(result.errors[0]).toBeInstanceOf(TypeError);
+      expectPlatformError(result.errors[0], TypeError);
     });
 
     it('rejects an invalid method', async () => {
@@ -401,7 +413,7 @@ describe('plugin binary hostile payloads', () => {
         AbortSignalPlugin,
       ]);
       expect(result.ok).toBe(false);
-      expect(result.errors[0]).toBeInstanceOf(TypeError);
+      expect(result.errors[0]).toBeInstanceOf(SerovalMalformedNodeError);
     });
 
     it('rejects a controller that is not a thenable', async () => {
