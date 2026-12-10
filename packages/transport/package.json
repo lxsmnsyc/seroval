@@ -17,6 +17,8 @@
   ],
   "devDependencies": {
     "@types/node": "^26.6.5",
+    "@vitest/coverage-v8": "^5.0.5",
+    "fast-check": "^4.10.2",
     "seroval": "workspace:*",
     "tsdown": "^0.23.1",
     "tslib": "^2.8.1",
@@ -30,7 +32,9 @@
     "prepublishOnly": "tsdown",
     "build": "tsdown",
     "watch": "tsdown --watch",
-    "test": "vitest"
+    "test": "vitest",
+    "test:coverage": "vitest run --coverage --coverage.provider=v8 --coverage.include='src/**'",
+    "fuzz": "vitest run --config vitest.fuzz.config.ts"
   },
   "private": false,
   "description": "Send seroval streams over fetch and other byte streams",
