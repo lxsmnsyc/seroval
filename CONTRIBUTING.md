@@ -53,10 +53,20 @@ Rebuild `seroval` after changing it, or the plugins tests will run against the o
 - `untrusted-json.test.ts` and `untrusted-binary.test.ts` change fields or bytes of the output at random and check that the decoders reject bad input with an Error, without overflowing the stack, leaving an unhandled rejection or changing a built-in prototype.
 - `test/output.test.ts` is a snapshot of the output text for one example of each kind of value. The property tests do not check the text, so read its diff when output changes.
 
+`packages/plugins/tests/properties` does the same for the web plugins, with the plugin values mixed into the core generator so they sit inside arrays, objects, Maps, Sets, errors, cycles and promises. The `Headers`, `URL`, `Request`, `Blob` and other values come from `values.ts`, and `compare.ts` extends the core comparison to what each plugin keeps. The generators import the core ones by relative path from `packages/seroval/test/properties`.
+
+- `round-trip.test.ts` sends the values through every synchronous, async, streaming and binary mode (including a deserializer session and chunked bytes), and checks shared plugin values, plugin values inside promises, script-safe output, and that modes that cannot read bytes refuse a `Blob`, `File` or stream with a Seroval error.
+- `untrusted-json.test.ts` and `untrusted-binary.test.ts` change plugin nodes and bytes at random, and write payloads that fit no plugin under the tag of a real one. The decoders must refuse them without calling a method of the input, leaving an unhandled rejection or changing a built-in prototype. The payloads are mostly what the real plugin writes for a generated value, with up to two fields replaced, so they get past the validators. Every decoder must throw a Seroval error.
+- The example tests that stay are the ones for what a property cannot say: exact error codes, a browser without `Request.body`, a missing Web API, stream cleanup and lifecycle, name-preserving transforms and hostile payloads written byte by byte.
+- `tests/web/output.test.ts` is a snapshot of the output text for one example of each plugin.
+
 To search longer, run them from the package folder with more runs:
 
 ```bash
 cd packages/seroval
+FUZZ_RUNS=2000 pnpm fuzz
+
+cd ../plugins
 FUZZ_RUNS=2000 pnpm fuzz
 ```
 
@@ -66,9 +76,9 @@ These environment variables control a run:
 - `FUZZ_SEED` and `FUZZ_PATH`: replay the failure that fast-check printed.
 - `FUZZ_STRICT_ERRORS=1`: also require the decoders to throw seroval's own errors, which finds input they do not validate yet.
 
-CI uses a new random seed on every run, so a property can fail on a change that did not cause it. A failing property prints its seed and path. Replay it with `FUZZ_SEED=<seed> FUZZ_PATH=<path> npx vitest run test/properties`. Such a failure is a real bug in seroval or in the generator, not a flake: do not rerun until it passes. Report it, or fix it with a property or a regular test in `test/` that fails first.
+CI uses a new random seed on every run, so a property can fail on a change that did not cause it. A failing property prints its seed and path. Replay it with `FUZZ_SEED=<seed> FUZZ_PATH=<path> npx vitest run test/properties` (`tests/properties` in `packages/plugins`). Such a failure is a real bug in seroval or in the generator, not a flake: do not rerun until it passes. Report it, or fix it with a property or a regular test in `test/` that fails first.
 
-`packages/seroval/vitest.config.ts` sets a 30 second timeout per test, because a property makes hundreds of runs. One run that never settles fails after 30 seconds and prints its seed.
+`packages/seroval/vitest.config.ts` and `packages/plugins/vitest.config.ts` set a 30 second timeout per test, because a property makes hundreds of runs. One run that never settles fails after 30 seconds and prints its seed.
 
 ## Linting and formatting
 

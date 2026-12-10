@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`Event > crossSerialize > scoped > supports Event 1`] = `"($R=>$R[0]=new Event("example",$R[1]={bubbles:!1,cancelable:!1,composed:!1}))($R["example"])"`;
-
-exports[`Event > crossSerialize > supports Event 1`] = `"$R[0]=new Event("example",$R[1]={bubbles:!1,cancelable:!1,composed:!1})"`;
-
-exports[`Event > serialize > supports Event 1`] = `"new Event("example",{bubbles:!1,cancelable:!1,composed:!1})"`;

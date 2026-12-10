@@ -3,21 +3,14 @@ import {
   SerovalDeserializationError,
   SerovalPluginValidationError,
   createReference,
-  crossSerialize,
-  crossSerializeAsync,
   deserialize,
-  fromCrossJSON,
   fromJSON,
-  serialize,
   serializeAsync,
-  toCrossJSON,
-  toCrossJSONAsync,
   toJSON,
-  toJSONAsync,
 } from 'seroval';
 import { describe, expect, it, vi } from 'vitest';
 import { AbortSignalPlugin } from '../../web';
-import { evaluateCross, streamCross, streamCrossJSON } from '../utils/cross';
+import { streamCrossJSON } from '../utils/cross';
 
 // Decoding wraps any error in `SerovalDeserializationError`, with the original
 // error as `cause`.
@@ -34,54 +27,10 @@ function expectValidationError(run: () => unknown): void {
   );
 }
 
-const delayedAbortSignal = (): AbortSignal => {
-  const controller = new AbortController();
-  setTimeout(() => {
-    controller.abort('aborted!');
-  });
-  return controller.signal;
-};
-
 const SYNC_EXAMPLE = AbortSignal.abort('aborted!');
 
 describe('AbortSignal', () => {
-  describe('serialize', () => {
-    it('supports aborted AbortSignal', () => {
-      const result = serialize(SYNC_EXAMPLE, {
-        plugins: [AbortSignalPlugin],
-      });
-      expect(result).toMatchSnapshot();
-      const back = deserialize<typeof SYNC_EXAMPLE>(result);
-      expect(back).toBeInstanceOf(AbortSignal);
-      expect(back.reason).toBe(SYNC_EXAMPLE.reason);
-    });
-    it('supports future AbortSignal', () => {
-      const instance = delayedAbortSignal();
-      const result = serialize(instance, {
-        plugins: [AbortSignalPlugin],
-      });
-      expect(result).toMatchSnapshot();
-      const back = deserialize<typeof instance>(result);
-      expect(back).toBeInstanceOf(AbortSignal);
-    });
-  });
   describe('serializeAsync', () => {
-    it('supports aborted AbortSignal', async () => {
-      const result = await serializeAsync(Promise.resolve(SYNC_EXAMPLE), {
-        plugins: [AbortSignalPlugin],
-      });
-      const back = await deserialize<Promise<typeof SYNC_EXAMPLE>>(result);
-      expect(back).toBeInstanceOf(AbortSignal);
-      expect(back.reason).toBe(SYNC_EXAMPLE.reason);
-    });
-    it('supports future AbortSignal', async () => {
-      const instance = delayedAbortSignal();
-      const result = await serializeAsync(instance, {
-        plugins: [AbortSignalPlugin],
-      });
-      const back = await deserialize<Promise<typeof instance>>(result);
-      expect(back).toBeInstanceOf(AbortSignal);
-    });
     it('keeps a Promise abort reason that arrives after serialization starts', async () => {
       const controller = new AbortController();
       const reason = Promise.resolve('later');
@@ -112,235 +61,7 @@ describe('AbortSignal', () => {
       await expect(back.reason).rejects.toThrow('no');
     });
   });
-  describe('toJSON', () => {
-    it('supports aborted AbortSignal', () => {
-      const result = toJSON(SYNC_EXAMPLE, {
-        plugins: [AbortSignalPlugin],
-      });
-      const back = fromJSON<typeof SYNC_EXAMPLE>(result, {
-        plugins: [AbortSignalPlugin],
-      });
-      expect(back).toBeInstanceOf(AbortSignal);
-      expect(back.reason).toBe(SYNC_EXAMPLE.reason);
-    });
-    it('supports future AbortSignal', () => {
-      const instance = delayedAbortSignal();
-      const result = toJSON(instance, {
-        plugins: [AbortSignalPlugin],
-      });
-      const back = fromJSON<typeof instance>(result, {
-        plugins: [AbortSignalPlugin],
-      });
-      expect(back).toBeInstanceOf(AbortSignal);
-    });
-  });
-  describe('toJSONAsync', () => {
-    it('supports aborted AbortSignal', async () => {
-      const result = await toJSONAsync(Promise.resolve(SYNC_EXAMPLE), {
-        plugins: [AbortSignalPlugin],
-      });
-      const back = await fromJSON<Promise<typeof SYNC_EXAMPLE>>(result, {
-        plugins: [AbortSignalPlugin],
-      });
-      expect(back).toBeInstanceOf(AbortSignal);
-      expect(back.reason).toBe(SYNC_EXAMPLE.reason);
-    });
-    it('supports future AbortSignal', async () => {
-      const instance = delayedAbortSignal();
-      const result = await toJSONAsync(instance, {
-        plugins: [AbortSignalPlugin],
-      });
-      const back = fromJSON<typeof instance>(result, {
-        plugins: [AbortSignalPlugin],
-      });
-      expect(back).toBeInstanceOf(AbortSignal);
-    });
-  });
-
-  describe('crossSerialize', () => {
-    it('supports aborted AbortSignal', () => {
-      const result = crossSerialize(SYNC_EXAMPLE, {
-        plugins: [AbortSignalPlugin],
-      });
-      expect(result).toMatchSnapshot();
-    });
-    it('supports future AbortSignal', () => {
-      const instance = delayedAbortSignal();
-      const result = crossSerialize(instance, {
-        plugins: [AbortSignalPlugin],
-      });
-      expect(result).toMatchSnapshot();
-    });
-    describe('scoped', () => {
-      it('supports aborted AbortSignal', () => {
-        const result = crossSerialize(SYNC_EXAMPLE, {
-          scopeId: 'example',
-          plugins: [AbortSignalPlugin],
-        });
-        expect(result).toMatchSnapshot();
-      });
-      it('supports future AbortSignal', () => {
-        const instance = delayedAbortSignal();
-        const result = crossSerialize(instance, {
-          scopeId: 'example',
-          plugins: [AbortSignalPlugin],
-        });
-        expect(result).toMatchSnapshot();
-      });
-    });
-  });
-  describe('crossSerializeAsync', () => {
-    it('supports aborted AbortSignal', async () => {
-      const result = await crossSerializeAsync(Promise.resolve(SYNC_EXAMPLE), {
-        plugins: [AbortSignalPlugin],
-      });
-      const back = await evaluateCross<Promise<typeof SYNC_EXAMPLE>>(result);
-      expect(back).toBeInstanceOf(AbortSignal);
-      expect(back.aborted).toBe(true);
-      expect(back.reason).toBe(SYNC_EXAMPLE.reason);
-    });
-    it('supports future AbortSignal', async () => {
-      const instance = delayedAbortSignal();
-      const result = await crossSerializeAsync(instance, {
-        plugins: [AbortSignalPlugin],
-      });
-      const back = evaluateCross<typeof instance>(result);
-      expect(back).toBeInstanceOf(AbortSignal);
-    });
-    describe('scoped', () => {
-      it('supports aborted AbortSignal', async () => {
-        const result = await crossSerializeAsync(Promise.resolve(SYNC_EXAMPLE), {
-          scopeId: 'example',
-          plugins: [AbortSignalPlugin],
-        });
-        const back = await evaluateCross<Promise<typeof SYNC_EXAMPLE>>(result, 'example');
-        expect(back).toBeInstanceOf(AbortSignal);
-        expect(back.aborted).toBe(true);
-        expect(back.reason).toBe(SYNC_EXAMPLE.reason);
-      });
-      it('supports future AbortSignal', async () => {
-        const instance = delayedAbortSignal();
-        const result = await crossSerializeAsync(instance, {
-          scopeId: 'example',
-          plugins: [AbortSignalPlugin],
-        });
-        const back = evaluateCross<typeof instance>(result, 'example');
-        expect(back).toBeInstanceOf(AbortSignal);
-      });
-    });
-  });
-  describe('crossSerializeStream', () => {
-    it('supports aborted AbortSignal', async () => {
-      const back = await streamCross<Promise<typeof SYNC_EXAMPLE>>(Promise.resolve(SYNC_EXAMPLE), {
-        plugins: [AbortSignalPlugin],
-      });
-      expect(back).toBeInstanceOf(AbortSignal);
-      expect(back.aborted).toBe(true);
-      expect(back.reason).toBe(SYNC_EXAMPLE.reason);
-    });
-    it('supports future AbortSignal', async () => {
-      const instance = delayedAbortSignal();
-      const back = await streamCross<typeof instance>(instance, {
-        plugins: [AbortSignalPlugin],
-      });
-      expect(back).toBeInstanceOf(AbortSignal);
-    });
-    describe('scoped', () => {
-      it('supports aborted AbortSignal', async () => {
-        const back = await streamCross<Promise<typeof SYNC_EXAMPLE>>(
-          Promise.resolve(SYNC_EXAMPLE),
-          {
-            plugins: [AbortSignalPlugin],
-            scopeId: 'example',
-          },
-        );
-        expect(back).toBeInstanceOf(AbortSignal);
-        expect(back.aborted).toBe(true);
-        expect(back.reason).toBe(SYNC_EXAMPLE.reason);
-      });
-      it('supports future AbortSignal', async () => {
-        const instance = delayedAbortSignal();
-        const back = await streamCross<typeof instance>(instance, {
-          plugins: [AbortSignalPlugin],
-          scopeId: 'example',
-        });
-        expect(back).toBeInstanceOf(AbortSignal);
-      });
-    });
-  });
-  describe('toCrossJSON', () => {
-    it('supports aborted AbortSignal', () => {
-      const result = toCrossJSON(SYNC_EXAMPLE, {
-        plugins: [AbortSignalPlugin],
-      });
-      const back = fromCrossJSON<typeof SYNC_EXAMPLE>(result, {
-        plugins: [AbortSignalPlugin],
-        refs: new Map(),
-      });
-      expect(back).toBeInstanceOf(AbortSignal);
-      expect(back.reason).toBe(SYNC_EXAMPLE.reason);
-    });
-    it('supports future AbortSignal', () => {
-      const instance = delayedAbortSignal();
-      const result = toCrossJSON(instance, {
-        plugins: [AbortSignalPlugin],
-      });
-      const back = fromCrossJSON<typeof instance>(result, {
-        plugins: [AbortSignalPlugin],
-        refs: new Map(),
-      });
-      expect(back).toBeInstanceOf(AbortSignal);
-    });
-  });
-  describe('toCrossJSONAsync', () => {
-    it('supports aborted AbortSignal', async () => {
-      const result = await toCrossJSONAsync(Promise.resolve(SYNC_EXAMPLE), {
-        plugins: [AbortSignalPlugin],
-      });
-      const back = await fromCrossJSON<Promise<typeof SYNC_EXAMPLE>>(result, {
-        refs: new Map(),
-        plugins: [AbortSignalPlugin],
-      });
-      expect(back).toBeInstanceOf(AbortSignal);
-      expect(back.reason).toBe(SYNC_EXAMPLE.reason);
-    });
-    it('supports future AbortSignal', async () => {
-      const instance = delayedAbortSignal();
-      const result = await toCrossJSONAsync(instance, {
-        plugins: [AbortSignalPlugin],
-      });
-      const back = fromCrossJSON<typeof SYNC_EXAMPLE>(result, {
-        plugins: [AbortSignalPlugin],
-        refs: new Map(),
-      });
-      expect(back).toBeInstanceOf(AbortSignal);
-    });
-  });
   describe('toCrossJSONStream', () => {
-    it('supports aborted AbortSignal', async () => {
-      const back = await streamCrossJSON<Promise<typeof SYNC_EXAMPLE>>(
-        Promise.resolve(SYNC_EXAMPLE),
-        {
-          plugins: [AbortSignalPlugin],
-        },
-      );
-      expect(back).toBeInstanceOf(AbortSignal);
-      expect(back.aborted).toBe(true);
-      expect(back.reason).toBe(SYNC_EXAMPLE.reason);
-    });
-    it('supports future AbortSignal', async () => {
-      // The node of a signal that is not aborted yet also holds the factory
-      // node, which must not be decoded.
-      const instance = delayedAbortSignal();
-      const back = await streamCrossJSON<typeof instance>(instance, {
-        plugins: [AbortSignalPlugin],
-      });
-      expect(back).toBeInstanceOf(AbortSignal);
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      });
-      expect(back.aborted).toBe(true);
-    });
     it('keeps a Promise abort reason that arrives while the stream is open', async () => {
       const controller = new AbortController();
       const reason = Promise.resolve('later');
@@ -434,14 +155,12 @@ describe('AbortSignal', () => {
       let error: unknown;
       try {
         fromJSON(json, { plugins: [AbortSignalPlugin] });
-      } catch (e) {
-        error = e;
+      } catch (caught) {
+        error = caught;
       }
       expect(error).toBeInstanceOf(SerovalDeserializationError);
-      expect((error as SerovalDeserializationError).code).toBe('SRV008');
-      expect(((error as SerovalDeserializationError).cause as SerovalMalformedNodeError).name).toBe(
-        'SerovalMalformedNodeError',
-      );
+      expect(error).toHaveProperty('code', 'SRV008');
+      expect(error).toHaveProperty('cause.name', 'SerovalMalformedNodeError');
     });
   });
 });

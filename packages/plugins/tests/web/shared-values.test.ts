@@ -15,7 +15,13 @@ import ReadableStreamPlugin from '../../web/readable-stream';
 import RequestPlugin from '../../web/request';
 import ResponsePlugin from '../../web/response';
 
-type Node = SerovalNode & { i?: number; a?: Node[]; s?: Record<string, Node>; c?: string };
+type Node = SerovalNode & {
+  i?: number;
+  a?: Node[];
+  s?: Record<string, Node>;
+  c?: string;
+  p?: { v: Node[] };
+};
 
 // The parser builds a fresh buffer, entry list, Headers or Stream for every
 // value, so two plugin values never share one. Input that makes them share
@@ -59,6 +65,20 @@ function shareNested(root: Node, field: string, tag: string): Node {
   return root;
 }
 
+// The body is the first option of a Request that has one.
+function shareRequestBody(root: Node): Node {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The test builds malformed input on purpose.
+  const [first, second] = root.a as Node[];
+  const body = first.s?.options.p?.v[0];
+  const values = second.s?.options.p?.v;
+  if (!body || !values) {
+    throw new Error('The serialized Request has no options.');
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The test builds malformed input on purpose.
+  values[0] = { t: 4, i: body.i } as Node;
+  return root;
+}
+
 function stream(): ReadableStream<string> {
   return new ReadableStream({
     start(controller): void {
@@ -95,6 +115,18 @@ const CASES: [string, Plugin<any, any>[], () => unknown, (root: Node) => Node][]
     (root) => shareNested(root, 'options', 'seroval-plugins/web/Headers'),
   ],
   [
+    'Request body',
+    [RequestPlugin],
+    () => new Request('https://example.com', { method: 'POST', body: 'a' }),
+    shareRequestBody,
+  ],
+  [
+    'Response headers',
+    [ResponsePlugin],
+    () => new Response('a', { headers: { a: 'b' } }),
+    (root) => shareNested(root, 'options', 'seroval-plugins/web/Headers'),
+  ],
+  [
     'ReadableStream source',
     [ReadableStreamPlugin],
     () => stream(),
@@ -110,6 +142,8 @@ const TAGS: Record<string, string> = {
   'FormData entries': 'seroval-plugins/web/FormData',
   'Response body': 'seroval-plugins/web/Response',
   'Request headers': 'seroval-plugins/web/Request',
+  'Request body': 'seroval-plugins/web/Request',
+  'Response headers': 'seroval-plugins/web/Response',
   'ReadableStream source': 'seroval/plugins/web/ReadableStream',
 };
 

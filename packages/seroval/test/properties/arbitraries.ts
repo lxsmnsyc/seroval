@@ -147,12 +147,16 @@ const WELL_KNOWN_SYMBOLS = [
  * Values registered with `createReference`. Every mode must hand back the
  * registered value itself, not a copy.
  */
-export const REFERENCES: ReadonlySet<unknown> = new Set([
-  createReference('properties:function', () => 'reference'),
-  createReference('properties:object', { value: 'reference' }),
-  createReference('', { value: 'empty id' }),
-  createReference('quote"\\\n</script>', { value: 'tricky id' }),
-]);
+export const REFERENCE_IDS: ReadonlyMap<unknown, string> = new Map(
+  [
+    ['properties:function', () => 'reference'],
+    ['properties:object', { value: 'reference' }],
+    ['', { value: 'empty id' }],
+    ['quote"\\\n</script>', { value: 'tricky id' }],
+  ].map(([id, value]) => [createReference(id as string, value), id as string]),
+);
+
+export const REFERENCES: ReadonlySet<unknown> = new Set(REFERENCE_IDS.keys());
 
 const temporalArb = fc.oneof(
   fc
@@ -345,52 +349,72 @@ function createSymbolObject([entries, tag, spreadable]: [
   return result;
 }
 
-const { tree } = fc.letrec<{ tree: unknown; node: unknown }>((tie) => ({
-  tree: fc.oneof({ depthSize: 'small', withCrossShrink: true }, leafArb, tie('node')),
-  node: fc.oneof(
-    fc.array(tie('tree'), { maxLength: 6 }),
-    fc.sparseArray(tie('tree'), { maxLength: 6 }),
-    fc.dictionary(keyArb, tie('tree'), { maxKeys: 6, noNullPrototype: true }),
-    fc
-      .dictionary(keyArb, tie('tree'), { maxKeys: 6, noNullPrototype: true })
-      .map(createNullPrototypeObject),
-    fc
-      .array(fc.tuple(tie('tree'), tie('tree')), { maxLength: 6 })
-      .map((entries) => new Map(entries)),
-    fc.array(tie('tree'), { maxLength: 6 }).map((items) => new Set(items)),
-    fc.array(tie('tree'), { maxLength: 4 }).map(createIterable),
-    fc
-      .tuple(
-        fc.nat({ max: ERROR_CONSTRUCTORS.length - 1 }),
-        fc.string({ maxLength: 16 }),
-        tie('tree'),
-        errorTraitsArb,
-      )
-      .map(createError),
-    fc
-      .tuple(
-        fc.dictionary(keyArb, tie('tree'), { maxKeys: 4, noNullPrototype: true }),
-        fc.option(stringArb, { nil: undefined }),
-        fc.option(fc.boolean(), { nil: undefined }),
-      )
-      .map(createSymbolObject),
-    fc.tuple(fc.array(tie('tree'), { maxLength: 4 }), errorTraitsArb).map(([errors, traits]) => {
-      const error = new AggregateError(errors, 'aggregate');
-      // An aggregate error has its own class, and the name `Error` would
-      // be read back as the class name.
-      const own = {
-        ...traits,
-        subclass: false,
-        name: traits.name === 'Error' ? undefined : traits.name,
-      };
-      ERROR_TRAITS.set(error, own);
-      return applyErrorTraits(error, own);
-    }),
-  ),
-}));
+function createTree(leaf: fc.Arbitrary<unknown>): fc.Arbitrary<unknown> {
+  return fc.letrec<{ tree: unknown; node: unknown }>((tie) => ({
+    tree: fc.oneof({ depthSize: 'small', withCrossShrink: true }, leaf, tie('node')),
+    node: fc.oneof(
+      fc.array(tie('tree'), { maxLength: 6 }),
+      fc.sparseArray(tie('tree'), { maxLength: 6 }),
+      fc.dictionary(keyArb, tie('tree'), { maxKeys: 6, noNullPrototype: true }),
+      fc
+        .dictionary(keyArb, tie('tree'), { maxKeys: 6, noNullPrototype: true })
+        .map(createNullPrototypeObject),
+      fc
+        .array(fc.tuple(tie('tree'), tie('tree')), { maxLength: 6 })
+        .map((entries) => new Map(entries)),
+      fc.array(tie('tree'), { maxLength: 6 }).map((items) => new Set(items)),
+      fc.array(tie('tree'), { maxLength: 4 }).map(createIterable),
+      fc
+        .tuple(
+          fc.nat({ max: ERROR_CONSTRUCTORS.length - 1 }),
+          fc.string({ maxLength: 16 }),
+          tie('tree'),
+          errorTraitsArb,
+        )
+        .map(createError),
+      fc
+        .tuple(
+          fc.dictionary(keyArb, tie('tree'), { maxKeys: 4, noNullPrototype: true }),
+          fc.option(stringArb, { nil: undefined }),
+          fc.option(fc.boolean(), { nil: undefined }),
+        )
+        .map(createSymbolObject),
+      fc.tuple(fc.array(tie('tree'), { maxLength: 4 }), errorTraitsArb).map(([errors, traits]) => {
+        const error = new AggregateError(errors, 'aggregate');
+        // An aggregate error has its own class, and the name `Error` would
+        // be read back as the class name.
+        const own = {
+          ...traits,
+          subclass: false,
+          name: traits.name === 'Error' ? undefined : traits.name,
+        };
+        ERROR_TRAITS.set(error, own);
+        return applyErrorTraits(error, own);
+      }),
+    ),
+  })).tree;
+}
+
+const LEAVES = new WeakSet<object>();
+
+/**
+ * Marks a generated object as a leaf. The generator never links into it, walks
+ * into it or copies it, so another module's values (a plugin's, which may be an
+ * Error or hold a stream) stay as built.
+ */
+export function registerLeaf<T extends object>(value: T): T {
+  LEAVES.add(value);
+  return value;
+}
 
 function collectContainers(value: unknown, seen: Set<object>, result: object[]): void {
-  if (typeof value !== 'object' || value === null || seen.has(value) || REFERENCES.has(value)) {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    seen.has(value) ||
+    REFERENCES.has(value) ||
+    LEAVES.has(value)
+  ) {
     return;
   }
   seen.add(value);
@@ -440,7 +464,7 @@ function copyError(error: Error): Error {
 
 // fast-check reuses generated values while it shrinks, so the links go on a copy.
 function copyValue(value: unknown): unknown {
-  if (typeof value !== 'object' || value === null || REFERENCES.has(value)) {
+  if (typeof value !== 'object' || value === null || REFERENCES.has(value) || LEAVES.has(value)) {
     return value;
   }
   const items = ITERABLE_ITEMS.get(value);
@@ -589,18 +613,33 @@ function applyFlags(root: unknown, flags: [number, ObjectFlag][]): unknown {
   return root;
 }
 
-export const valueArb = fc
-  .tuple(
-    tree,
-    fc.array(fc.tuple(fc.nat(), fc.nat(), fc.nat()), { maxLength: 4 }),
-    fc.array(
-      fc.tuple(fc.nat(), fc.constantFrom<ObjectFlag>('freeze', 'seal', 'preventExtensions')),
-      {
-        maxLength: 2,
-      },
-    ),
-  )
-  .map(([root, links, flags]) => applyFlags(linkContainers(root, links), flags));
+function createValueArb(leaf: fc.Arbitrary<unknown>): fc.Arbitrary<unknown> {
+  return fc
+    .tuple(
+      createTree(leaf),
+      fc.array(fc.tuple(fc.nat(), fc.nat(), fc.nat()), { maxLength: 4 }),
+      fc.array(
+        fc.tuple(fc.nat(), fc.constantFrom<ObjectFlag>('freeze', 'seal', 'preventExtensions')),
+        {
+          maxLength: 2,
+        },
+      ),
+    )
+    .map(([root, links, flags]) => applyFlags(linkContainers(root, links), flags));
+}
+
+export const valueArb = createValueArb(leafArb);
+
+/**
+ * Values like `valueArb`, with the generated leaves of another module (a
+ * plugin's values) mixed in among them, so they sit inside arrays, objects,
+ * Maps, Sets, errors, cycles and shared references.
+ */
+export function createValueArbWith(extraLeaves: fc.Arbitrary<unknown>): fc.Arbitrary<unknown> {
+  return createValueArb(
+    fc.oneof({ weight: 3, arbitrary: leafArb }, { weight: 2, arbitrary: extraLeaves }),
+  );
+}
 
 /** How many runs each property makes. Set `FUZZ_RUNS` to search longer. */
 export const NUM_RUNS = Number(process.env.FUZZ_RUNS) || 200;
