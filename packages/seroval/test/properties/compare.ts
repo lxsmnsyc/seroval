@@ -1,5 +1,5 @@
 // oxlint-disable no-unsafe-type-assertion -- Each branch has checked the original's type.
-import { REFERENCES, SYMBOL_KEYS } from './arbitraries';
+import { SYMBOL_KEYS } from './arbitraries';
 // A structural comparison for round trips. Vitest's `toStrictEqual` reads
 // `value.constructor`, which an own `constructor` key replaces, and treats
 // Error fields differently from how seroval rebuilds them. This one also checks
@@ -17,6 +17,8 @@ import { REFERENCES, SYMBOL_KEYS } from './arbitraries';
 // - The `stack` of an error in a mode run without `Feature.ErrorPrototypeStack`.
 
 interface Pairs {
+  // The values registered with `createReference`. They must come back as is.
+  references: ReadonlySet<unknown>;
   // Hands a decoded and an original object to the caller, which may compare
   // them itself. Returning `true` skips the structural comparison.
   onPair: ((actual: object, expected: object) => boolean) | undefined;
@@ -277,7 +279,7 @@ function findDifferenceAt(
   if (typeof actual !== 'object' || actual === null) {
     return `${path}: ${String(actual)} instead of an object`;
   }
-  if (REFERENCES.has(expected)) {
+  if (pairs.references.has(expected)) {
     return actual === expected ? undefined : `${path}: a copy instead of the registered reference`;
   }
   // Each original object must map to exactly one decoded object, so shared
@@ -315,19 +317,28 @@ function findDifferenceAt(
   return findObjectDifference(actual, expected, path, pairs);
 }
 
-/** Describes the first place where `actual` differs from `expected`, if any. */
-export default function findDifference(
+export type FindDifference = (
   actual: unknown,
   expected: unknown,
-  options: {
+  options?: {
     ignoreStack?: boolean;
     onPair?: (actual: object, expected: object) => boolean;
-  } = {},
-): string | undefined {
-  return findDifferenceAt(actual, expected, '$', {
-    ignoreStack: !!options.ignoreStack,
-    onPair: options.onPair,
-    decoded: new Map(),
-    original: new Map(),
-  });
+  },
+) => string | undefined;
+
+/**
+ * Creates the comparison for one copy of `seroval`. `references` holds the
+ * values that copy registered with `createReference`.
+ */
+export function createComparison(references: ReadonlySet<unknown>): FindDifference {
+  // Describes the first place where `actual` differs from `expected`, if any.
+  return function findDifference(actual, expected, options = {}) {
+    return findDifferenceAt(actual, expected, '$', {
+      references,
+      ignoreStack: !!options.ignoreStack,
+      onPair: options.onPair,
+      decoded: new Map(),
+      original: new Map(),
+    });
+  };
 }

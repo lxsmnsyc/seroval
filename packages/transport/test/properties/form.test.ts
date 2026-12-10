@@ -2,12 +2,7 @@
 import fc from 'fast-check';
 import { createReference } from 'seroval';
 import { describe, expect, it } from 'vitest';
-import {
-  FUZZ_PARAMETERS,
-  isAdoptedValue,
-  valueArb,
-} from '../../../seroval/test/properties/arbitraries';
-import findDifference from '../../../seroval/test/properties/compare';
+import { FUZZ_PARAMETERS, isAdoptedValue } from '../../../seroval/test/properties/arbitraries';
 import {
   FILE_FIELD,
   SerovalTransportError,
@@ -17,6 +12,7 @@ import {
   toFormData,
   toFormRequest,
 } from '../../src/web';
+import { findDifference, valueArb } from './generators';
 import {
   byteMutationsArb,
   expectDecoderError,

@@ -14,7 +14,7 @@ import {
 } from 'seroval';
 import { describe, expect, it } from 'vitest';
 import { FUZZ_PARAMETERS } from '../../../seroval/test/properties/arbitraries';
-import { settleWithin } from '../../../seroval/test/properties/binary';
+import { settleWithin } from '../../../seroval/test/properties/helpers';
 import { hostileArb, mutate, mutationsArb } from '../../../seroval/test/properties/mutations';
 import { snapshotPrototypes } from '../../../seroval/test/properties/safety';
 import {

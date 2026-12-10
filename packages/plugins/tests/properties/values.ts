@@ -1,6 +1,6 @@
 // oxlint-disable no-unsafe-type-assertion -- The generators build values of every plugin type.
 import fc from 'fast-check';
-import { createValueArbWith, registerLeaf } from '../../../seroval/test/properties/arbitraries';
+import { createValueArbWith, registerLeaf } from './generators';
 import './plugins';
 
 // Generators for the values the web plugins handle. A value that can be used

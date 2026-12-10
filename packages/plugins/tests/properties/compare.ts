@@ -1,6 +1,6 @@
 // oxlint-disable no-unsafe-type-assertion -- Each branch has checked the original's type.
-import { settleWithin } from '../../../seroval/test/properties/binary';
-import findCoreDifference from '../../../seroval/test/properties/compare';
+import { settleWithin } from '../../../seroval/test/properties/helpers';
+import { findDifference as findCoreDifference } from './generators';
 import { STREAM_SPECS, TIMED_SIGNALS } from './values';
 
 // The comparison of the core generator, extended to the plugin values. The core

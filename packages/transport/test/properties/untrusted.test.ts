@@ -2,8 +2,7 @@
 import fc from 'fast-check';
 import { Readable } from 'node:stream';
 import { describe, it } from 'vitest';
-import { FUZZ_PARAMETERS, valueArb } from '../../../seroval/test/properties/arbitraries';
-import { asyncRootArb, buildAsyncValue } from '../../../seroval/test/properties/async-values';
+import { FUZZ_PARAMETERS } from '../../../seroval/test/properties/arbitraries';
 import { fromBinaryStream, toBinaryStream } from '../../src/binary';
 import type { Message } from '../../src/frame';
 import { SerovalTransportError, encodeFrame } from '../../src/frame';
@@ -11,6 +10,7 @@ import { fromJSONStream, toJSONStream } from '../../src';
 import { fromNodeStream } from '../../src/node';
 import { fromResponse, fromWebStream } from '../../src/web';
 import type { ValueReader } from '../../src/read';
+import { asyncRootArb, buildAsyncValue, valueArb } from './generators';
 import {
   type ByteMutation,
   type JSONMutation,

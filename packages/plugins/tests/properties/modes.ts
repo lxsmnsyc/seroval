@@ -13,7 +13,7 @@ import {
   toJSONAsync,
 } from 'seroval';
 import * as binary from 'seroval/binary';
-import { cutsArb, settleWithin, split } from '../../../seroval/test/properties/binary';
+import { cutsArb, settleWithin, split } from '../../../seroval/test/properties/helpers';
 import { evaluateCross, streamCross, streamCrossJSON } from '../utils/cross';
 import { PLUGINS } from './plugins';
 

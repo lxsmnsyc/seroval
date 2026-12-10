@@ -1,6 +1,4 @@
-import { createReference } from 'seroval';
 import { vi } from 'vitest';
-import { REFERENCE_IDS } from '../../../seroval/test/properties/arbitraries';
 import {
   AbortSignalPlugin,
   BlobPlugin,
@@ -17,13 +15,6 @@ import {
   URLPlugin,
   URLSearchParamsPlugin,
 } from '../../web';
-
-// The core generator registers its references with its own copy of seroval's
-// source. The plugins use the built copy, which has its own registry, so each
-// reference is registered again under the same id.
-for (const [reference, id] of REFERENCE_IDS) {
-  createReference(id, reference);
-}
 
 // `ImageData` is not available under Node, so a minimal stand-in has the
 // fields that the plugin reads and the constructor it calls.

@@ -1,7 +1,6 @@
 // oxlint-disable no-unsafe-type-assertion -- The generator builds and walks values of every type.
 import fc from 'fast-check';
 import 'temporal-polyfill/global';
-import { createReference } from '../../src';
 
 // Strings that the escaping in `serialize` and `crossSerialize` must handle.
 const TRICKY_STRINGS = [
@@ -143,21 +142,6 @@ const WELL_KNOWN_SYMBOLS = [
   Symbol.unscopables,
 ];
 
-/**
- * Values registered with `createReference`. Every mode must hand back the
- * registered value itself, not a copy.
- */
-export const REFERENCE_IDS: ReadonlyMap<unknown, string> = new Map(
-  [
-    ['properties:function', () => 'reference'],
-    ['properties:object', { value: 'reference' }],
-    ['', { value: 'empty id' }],
-    ['quote"\\\n</script>', { value: 'tricky id' }],
-  ].map(([id, value]) => [createReference(id as string, value), id as string]),
-);
-
-export const REFERENCES: ReadonlySet<unknown> = new Set(REFERENCE_IDS.keys());
-
 const temporalArb = fc.oneof(
   fc
     .integer({ min: -8_640_000_000_000, max: 8_640_000_000_000 })
@@ -200,17 +184,6 @@ const temporalArb = fc.oneof(
       fc.constantFrom('UTC', 'Asia/Manila', 'America/New_York', '+05:30'),
     )
     .map(([ms, zone]) => Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone)),
-);
-
-const leafArb = fc.oneof(
-  { weight: 6, arbitrary: primitiveArb },
-  { weight: 1, arbitrary: fc.date() },
-  { weight: 1, arbitrary: regexpArb },
-  { weight: 1, arbitrary: binaryArb },
-  { weight: 1, arbitrary: boxedArb },
-  { weight: 1, arbitrary: fc.constantFrom(...WELL_KNOWN_SYMBOLS) },
-  { weight: 1, arbitrary: fc.constantFrom(...REFERENCES) },
-  { weight: 1, arbitrary: temporalArb },
 );
 
 const ITERABLE_ITEMS = new WeakMap<object, unknown[]>();
@@ -395,252 +368,6 @@ function createTree(leaf: fc.Arbitrary<unknown>): fc.Arbitrary<unknown> {
   })).tree;
 }
 
-const LEAVES = new WeakSet<object>();
-
-/**
- * Marks a generated object as a leaf. The generator never links into it, walks
- * into it or copies it, so another module's values (a plugin's, which may be an
- * Error or hold a stream) stay as built.
- */
-export function registerLeaf<T extends object>(value: T): T {
-  LEAVES.add(value);
-  return value;
-}
-
-function collectContainers(value: unknown, seen: Set<object>, result: object[]): void {
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    seen.has(value) ||
-    REFERENCES.has(value) ||
-    LEAVES.has(value)
-  ) {
-    return;
-  }
-  seen.add(value);
-  if (Array.isArray(value) || value instanceof Set || value instanceof Map) {
-    result.push(value);
-  } else if (!ArrayBuffer.isView(value) && !(value instanceof ArrayBuffer)) {
-    const prototype = Object.getPrototypeOf(value) as unknown;
-    if (prototype === Object.prototype || prototype === null) {
-      result.push(value);
-    }
-  }
-  if (value instanceof Map) {
-    for (const [key, item] of value) {
-      collectContainers(key, seen, result);
-      collectContainers(item, seen, result);
-    }
-  } else if (value instanceof Set) {
-    for (const item of value) {
-      collectContainers(item, seen, result);
-    }
-  } else {
-    for (const key of Object.keys(value)) {
-      collectContainers((value as Record<string, unknown>)[key], seen, result);
-    }
-    if (value instanceof Error) {
-      collectContainers(value.cause, seen, result);
-    }
-  }
-}
-
-function copyError(error: Error): Error {
-  const copy =
-    error instanceof AggregateError
-      ? new AggregateError(copyValue(error.errors) as unknown[], error.message)
-      : new (error.constructor as ErrorConstructor)(
-          error.message,
-          'cause' in error ? { cause: copyValue(error.cause) } : undefined,
-        );
-  const traits = ERROR_TRAITS.get(error);
-  if (traits) {
-    ERROR_TRAITS.set(copy, traits);
-    return applyErrorTraits(copy, traits);
-  }
-  delete copy.stack;
-  return copy;
-}
-
-// fast-check reuses generated values while it shrinks, so the links go on a copy.
-function copyValue(value: unknown): unknown {
-  if (typeof value !== 'object' || value === null || REFERENCES.has(value) || LEAVES.has(value)) {
-    return value;
-  }
-  const items = ITERABLE_ITEMS.get(value);
-  if (items) {
-    const copy = createIterable(copyValue(items) as unknown[]);
-    for (const key of Object.keys(value)) {
-      (copy as Record<string, unknown>)[key] = copyValue((value as Record<string, unknown>)[key]);
-    }
-    return copy;
-  }
-  if (Array.isArray(value)) {
-    const copy: unknown[] = [];
-    copy.length = value.length;
-    for (const key of Object.keys(value)) {
-      copy[Number(key)] = copyValue(value[Number(key)]);
-    }
-    return copy;
-  }
-  if (value instanceof Map) {
-    const copy = new Map<unknown, unknown>();
-    for (const [key, item] of value) {
-      copy.set(copyValue(key), copyValue(item));
-    }
-    return copy;
-  }
-  if (value instanceof Set) {
-    const copy = new Set<unknown>();
-    for (const item of value) {
-      copy.add(copyValue(item));
-    }
-    return copy;
-  }
-  if (value instanceof Error) {
-    return copyError(value);
-  }
-  const prototype = Object.getPrototypeOf(value) as unknown;
-  if (prototype === Object.prototype || prototype === null) {
-    const copy: object = Object.create(prototype) as object;
-    for (const key of Object.keys(value)) {
-      Object.defineProperty(copy, key, {
-        value: copyValue((value as Record<string, unknown>)[key]),
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
-    }
-    for (const symbol of SYMBOL_KEYS) {
-      if (Object.hasOwn(value, symbol)) {
-        (copy as Record<symbol, unknown>)[symbol] = copyValue(
-          (value as Record<symbol, unknown>)[symbol],
-        );
-      }
-    }
-    return copy;
-  }
-  // Leaves are never linked into, so sharing them is safe.
-  return value;
-}
-
-function linkContainers(source: unknown, links: [number, number, number][]): unknown {
-  // Pick the arrays, plain objects, Maps and Sets in a fresh copy of the tree.
-  const root = copyValue(source);
-  const containers: object[] = [];
-  collectContainers(root, new Set(), containers);
-  if (containers.length === 0) {
-    return root;
-  }
-  // Put a reference to one container inside another. Links to an ancestor make cycles.
-  let index = 0;
-  for (const [from, to, place] of links) {
-    const holder = containers[from % containers.length];
-    const target = containers[to % containers.length];
-    if (Array.isArray(holder)) {
-      holder.splice(place % (holder.length + 1), 0, target);
-    } else if (holder instanceof Map) {
-      // The link goes among the entries, so entries follow a cycle.
-      const entries = [...holder];
-      // Some entries hold a container as the key too, so both parts are shared.
-      const entryKey: unknown =
-        place % 3 === 0 ? containers[(from + to) % containers.length] : `link${index}`;
-      entries.splice(place % (entries.length + 1), 0, [entryKey, target]);
-      holder.clear();
-      for (const [key, value] of entries) {
-        holder.set(key, value);
-      }
-    } else if (holder instanceof Set) {
-      const items = [...holder];
-      items.splice(place % (items.length + 1), 0, target);
-      holder.clear();
-      for (const item of items) {
-        holder.add(item);
-      }
-    } else {
-      // The link goes among the keys, so keys follow a cycle.
-      const record = holder as Record<string, unknown>;
-      const entries: [string, unknown][] = [];
-      for (const key of Object.keys(record)) {
-        entries.push([key, record[key]]);
-        Reflect.deleteProperty(record, key);
-      }
-      // Some links take the key `__proto__`, so a cycle goes through it.
-      const linkKey = place % 5 === 0 ? '__proto__' : `link${index}`;
-      entries.splice(place % (entries.length + 1), 0, [linkKey, target]);
-      for (const [key, value] of entries) {
-        Object.defineProperty(record, key, {
-          value,
-          writable: true,
-          enumerable: true,
-          configurable: true,
-        });
-      }
-    }
-    index++;
-  }
-  return root;
-}
-
-/**
- * Values that every serialization mode supports, with shared references and
- * cycles between their containers.
- */
-type ObjectFlag = 'freeze' | 'seal' | 'preventExtensions';
-
-// Freezes, seals or closes some plain objects and arrays, after the links
-// are in. seroval keeps these flags only on those containers.
-function applyFlags(root: unknown, flags: [number, ObjectFlag][]): unknown {
-  const containers: object[] = [];
-  collectContainers(root, new Set(), containers);
-  const targets = containers;
-  if (targets.length === 0) {
-    return root;
-  }
-  for (const [index, flag] of flags) {
-    const target = targets[index % targets.length];
-    switch (flag) {
-      case 'freeze':
-        Object.freeze(target);
-        break;
-      case 'seal':
-        Object.seal(target);
-        break;
-      default:
-        Object.preventExtensions(target);
-    }
-  }
-  return root;
-}
-
-function createValueArb(leaf: fc.Arbitrary<unknown>): fc.Arbitrary<unknown> {
-  return fc
-    .tuple(
-      createTree(leaf),
-      fc.array(fc.tuple(fc.nat(), fc.nat(), fc.nat()), { maxLength: 4 }),
-      fc.array(
-        fc.tuple(fc.nat(), fc.constantFrom<ObjectFlag>('freeze', 'seal', 'preventExtensions')),
-        {
-          maxLength: 2,
-        },
-      ),
-    )
-    .map(([root, links, flags]) => applyFlags(linkContainers(root, links), flags));
-}
-
-export const valueArb = createValueArb(leafArb);
-
-/**
- * Values like `valueArb`, with the generated leaves of another module (a
- * plugin's values) mixed in among them, so they sit inside arrays, objects,
- * Maps, Sets, errors, cycles and shared references.
- */
-export function createValueArbWith(extraLeaves: fc.Arbitrary<unknown>): fc.Arbitrary<unknown> {
-  return createValueArb(
-    fc.oneof({ weight: 3, arbitrary: leafArb }, { weight: 2, arbitrary: extraLeaves }),
-  );
-}
-
 /** How many runs each property makes. Set `FUZZ_RUNS` to search longer. */
 export const NUM_RUNS = Number(process.env.FUZZ_RUNS) || 200;
 
@@ -690,4 +417,298 @@ export function createSharedEntryMap(): unknown[] {
   set.add(set);
   set.add(item);
   return [map, set, key, value, item, other, another];
+}
+
+/** The functions of `seroval` that keep state per module copy. */
+export interface ArbitrariesOptions {
+  createReference: <T>(id: string, value: T) => T;
+}
+
+export interface Arbitraries {
+  REFERENCE_IDS: ReadonlyMap<unknown, string>;
+  REFERENCES: ReadonlySet<unknown>;
+  valueArb: fc.Arbitrary<unknown>;
+  createValueArbWith: (extraLeaves: fc.Arbitrary<unknown>) => fc.Arbitrary<unknown>;
+  registerLeaf: <T extends object>(value: T) => T;
+}
+
+/**
+ * Creates the value generators on top of one copy of `seroval`. `createReference`
+ * keeps its registry in each copy, so the values must be made by the copy that
+ * decodes them: the sources in `packages/seroval`, the built package elsewhere.
+ */
+export function createArbitraries({ createReference }: ArbitrariesOptions): Arbitraries {
+  /**
+   * Values registered with `createReference`. Every mode must hand back the
+   * registered value itself, not a copy.
+   */
+  const REFERENCE_IDS: ReadonlyMap<unknown, string> = new Map(
+    [
+      ['properties:function', () => 'reference'],
+      ['properties:object', { value: 'reference' }],
+      ['', { value: 'empty id' }],
+      ['quote"\\\n</script>', { value: 'tricky id' }],
+    ].map(([id, value]) => [createReference(id as string, value), id as string]),
+  );
+
+  const REFERENCES: ReadonlySet<unknown> = new Set(REFERENCE_IDS.keys());
+
+  const leafArb = fc.oneof(
+    { weight: 6, arbitrary: primitiveArb },
+    { weight: 1, arbitrary: fc.date() },
+    { weight: 1, arbitrary: regexpArb },
+    { weight: 1, arbitrary: binaryArb },
+    { weight: 1, arbitrary: boxedArb },
+    { weight: 1, arbitrary: fc.constantFrom(...WELL_KNOWN_SYMBOLS) },
+    { weight: 1, arbitrary: fc.constantFrom(...REFERENCES) },
+    { weight: 1, arbitrary: temporalArb },
+  );
+
+  const LEAVES = new WeakSet<object>();
+
+  /**
+   * Marks a generated object as a leaf. The generator never links into it, walks
+   * into it or copies it, so another module's values (a plugin's, which may be an
+   * Error or hold a stream) stay as built.
+   */
+  function registerLeaf<T extends object>(value: T): T {
+    LEAVES.add(value);
+    return value;
+  }
+
+  function collectContainers(value: unknown, seen: Set<object>, result: object[]): void {
+    if (
+      typeof value !== 'object' ||
+      value === null ||
+      seen.has(value) ||
+      REFERENCES.has(value) ||
+      LEAVES.has(value)
+    ) {
+      return;
+    }
+    seen.add(value);
+    if (Array.isArray(value) || value instanceof Set || value instanceof Map) {
+      result.push(value);
+    } else if (!ArrayBuffer.isView(value) && !(value instanceof ArrayBuffer)) {
+      const prototype = Object.getPrototypeOf(value) as unknown;
+      if (prototype === Object.prototype || prototype === null) {
+        result.push(value);
+      }
+    }
+    if (value instanceof Map) {
+      for (const [key, item] of value) {
+        collectContainers(key, seen, result);
+        collectContainers(item, seen, result);
+      }
+    } else if (value instanceof Set) {
+      for (const item of value) {
+        collectContainers(item, seen, result);
+      }
+    } else {
+      for (const key of Object.keys(value)) {
+        collectContainers((value as Record<string, unknown>)[key], seen, result);
+      }
+      if (value instanceof Error) {
+        collectContainers(value.cause, seen, result);
+      }
+    }
+  }
+
+  function copyError(error: Error): Error {
+    const copy =
+      error instanceof AggregateError
+        ? new AggregateError(copyValue(error.errors) as unknown[], error.message)
+        : new (error.constructor as ErrorConstructor)(
+            error.message,
+            'cause' in error ? { cause: copyValue(error.cause) } : undefined,
+          );
+    const traits = ERROR_TRAITS.get(error);
+    if (traits) {
+      ERROR_TRAITS.set(copy, traits);
+      return applyErrorTraits(copy, traits);
+    }
+    delete copy.stack;
+    return copy;
+  }
+
+  // fast-check reuses generated values while it shrinks, so the links go on a copy.
+  function copyValue(value: unknown): unknown {
+    if (typeof value !== 'object' || value === null || REFERENCES.has(value) || LEAVES.has(value)) {
+      return value;
+    }
+    const items = ITERABLE_ITEMS.get(value);
+    if (items) {
+      const copy = createIterable(copyValue(items) as unknown[]);
+      for (const key of Object.keys(value)) {
+        (copy as Record<string, unknown>)[key] = copyValue((value as Record<string, unknown>)[key]);
+      }
+      return copy;
+    }
+    if (Array.isArray(value)) {
+      const copy: unknown[] = [];
+      copy.length = value.length;
+      for (const key of Object.keys(value)) {
+        copy[Number(key)] = copyValue(value[Number(key)]);
+      }
+      return copy;
+    }
+    if (value instanceof Map) {
+      const copy = new Map<unknown, unknown>();
+      for (const [key, item] of value) {
+        copy.set(copyValue(key), copyValue(item));
+      }
+      return copy;
+    }
+    if (value instanceof Set) {
+      const copy = new Set<unknown>();
+      for (const item of value) {
+        copy.add(copyValue(item));
+      }
+      return copy;
+    }
+    if (value instanceof Error) {
+      return copyError(value);
+    }
+    const prototype = Object.getPrototypeOf(value) as unknown;
+    if (prototype === Object.prototype || prototype === null) {
+      const copy: object = Object.create(prototype) as object;
+      for (const key of Object.keys(value)) {
+        Object.defineProperty(copy, key, {
+          value: copyValue((value as Record<string, unknown>)[key]),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+      for (const symbol of SYMBOL_KEYS) {
+        if (Object.hasOwn(value, symbol)) {
+          (copy as Record<symbol, unknown>)[symbol] = copyValue(
+            (value as Record<symbol, unknown>)[symbol],
+          );
+        }
+      }
+      return copy;
+    }
+    // Leaves are never linked into, so sharing them is safe.
+    return value;
+  }
+
+  function linkContainers(source: unknown, links: [number, number, number][]): unknown {
+    // Pick the arrays, plain objects, Maps and Sets in a fresh copy of the tree.
+    const root = copyValue(source);
+    const containers: object[] = [];
+    collectContainers(root, new Set(), containers);
+    if (containers.length === 0) {
+      return root;
+    }
+    // Put a reference to one container inside another. Links to an ancestor make cycles.
+    let index = 0;
+    for (const [from, to, place] of links) {
+      const holder = containers[from % containers.length];
+      const target = containers[to % containers.length];
+      if (Array.isArray(holder)) {
+        holder.splice(place % (holder.length + 1), 0, target);
+      } else if (holder instanceof Map) {
+        // The link goes among the entries, so entries follow a cycle.
+        const entries = [...holder];
+        // Some entries hold a container as the key too, so both parts are shared.
+        const entryKey: unknown =
+          place % 3 === 0 ? containers[(from + to) % containers.length] : `link${index}`;
+        entries.splice(place % (entries.length + 1), 0, [entryKey, target]);
+        holder.clear();
+        for (const [key, value] of entries) {
+          holder.set(key, value);
+        }
+      } else if (holder instanceof Set) {
+        const items = [...holder];
+        items.splice(place % (items.length + 1), 0, target);
+        holder.clear();
+        for (const item of items) {
+          holder.add(item);
+        }
+      } else {
+        // The link goes among the keys, so keys follow a cycle.
+        const record = holder as Record<string, unknown>;
+        const entries: [string, unknown][] = [];
+        for (const key of Object.keys(record)) {
+          entries.push([key, record[key]]);
+          Reflect.deleteProperty(record, key);
+        }
+        // Some links take the key `__proto__`, so a cycle goes through it.
+        const linkKey = place % 5 === 0 ? '__proto__' : `link${index}`;
+        entries.splice(place % (entries.length + 1), 0, [linkKey, target]);
+        for (const [key, value] of entries) {
+          Object.defineProperty(record, key, {
+            value,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+        }
+      }
+      index++;
+    }
+    return root;
+  }
+
+  /**
+   * Values that every serialization mode supports, with shared references and
+   * cycles between their containers.
+   */
+  type ObjectFlag = 'freeze' | 'seal' | 'preventExtensions';
+
+  // Freezes, seals or closes some plain objects and arrays, after the links
+  // are in. seroval keeps these flags only on those containers.
+  function applyFlags(root: unknown, flags: [number, ObjectFlag][]): unknown {
+    const containers: object[] = [];
+    collectContainers(root, new Set(), containers);
+    const targets = containers;
+    if (targets.length === 0) {
+      return root;
+    }
+    for (const [index, flag] of flags) {
+      const target = targets[index % targets.length];
+      switch (flag) {
+        case 'freeze':
+          Object.freeze(target);
+          break;
+        case 'seal':
+          Object.seal(target);
+          break;
+        default:
+          Object.preventExtensions(target);
+      }
+    }
+    return root;
+  }
+
+  function createValueArb(leaf: fc.Arbitrary<unknown>): fc.Arbitrary<unknown> {
+    return fc
+      .tuple(
+        createTree(leaf),
+        fc.array(fc.tuple(fc.nat(), fc.nat(), fc.nat()), { maxLength: 4 }),
+        fc.array(
+          fc.tuple(fc.nat(), fc.constantFrom<ObjectFlag>('freeze', 'seal', 'preventExtensions')),
+          {
+            maxLength: 2,
+          },
+        ),
+      )
+      .map(([root, links, flags]) => applyFlags(linkContainers(root, links), flags));
+  }
+
+  const valueArb = createValueArb(leafArb);
+
+  /**
+   * Values like `valueArb`, with the generated leaves of another module (a
+   * plugin's values) mixed in among them, so they sit inside arrays, objects,
+   * Maps, Sets, errors, cycles and shared references.
+   */
+  function createValueArbWith(extraLeaves: fc.Arbitrary<unknown>): fc.Arbitrary<unknown> {
+    return createValueArb(
+      fc.oneof({ weight: 3, arbitrary: leafArb }, { weight: 2, arbitrary: extraLeaves }),
+    );
+  }
+
+  return { REFERENCE_IDS, REFERENCES, valueArb, createValueArbWith, registerLeaf };
 }

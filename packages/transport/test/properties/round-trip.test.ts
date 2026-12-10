@@ -1,18 +1,15 @@
 import fc from 'fast-check';
 import { createReference } from 'seroval';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { FUZZ_PARAMETERS, isAdoptedValue } from '../../../seroval/test/properties/arbitraries';
+import type { AsyncRoot } from '../../../seroval/test/properties/async-values';
 import {
-  FUZZ_PARAMETERS,
-  isAdoptedValue,
-  valueArb,
-} from '../../../seroval/test/properties/arbitraries';
-import {
-  type AsyncRoot,
   asyncRootArb,
   buildAsyncValue,
   findAsyncDifference,
-} from '../../../seroval/test/properties/async-values';
-import findDifference from '../../../seroval/test/properties/compare';
+  findDifference,
+  valueArb,
+} from './generators';
 import { SHAREABLE, carrierArb, connect, formatArb } from './pipelines';
 import type { Message } from '../../src/message';
 import { createBinaryReader, createBinaryWriter } from '../../src/binary';
