@@ -71,96 +71,165 @@ interface AsyncIteratorInstance {
 // `live` = 1 keeps history only until the first listener subscribes, then
 // forwards each value and refuses a second listener, so delivered values are
 // not retained. Absent, every listener gets the full history.
+// Local names are short on purpose: the source is sent in every output that holds a stream.
 export const STREAM_CONSTRUCTOR = (live?: number) => {
-  const buffer: unknown[] = [];
-  const listeners: (StreamListener<unknown> | undefined)[] = [];
+  const buf: unknown[] = [];
+  const q: [
+    keyof StreamListener<unknown>,
+    unknown,
+    { l: StreamListener<unknown> | undefined }[],
+    number,
+  ][] = [];
+  let ls: { l: StreamListener<unknown> | undefined }[] = [];
   let alive = true;
-  let success = false;
-  let count = 0;
+  let ok = false;
+  let busy = false;
+  // Unsubscribed entries still in `ls`.
+  let dead = 0;
   const internal = {
-    flush(value: unknown, mode: keyof StreamListener<unknown>, x?: number) {
-      live! > 1 || buffer.push(value);
-      for (x = 0; x < count; x++) {
-        const listener = listeners[x];
-        if (listener) {
-          listener[mode](value);
+    fire(fn: StreamListener<unknown>, mode: keyof StreamListener<unknown>, value: unknown) {
+      try {
+        fn[mode](value);
+      } catch (error) {
+        return [error];
+      }
+      return undefined;
+    },
+    // Drops the unsubscribed entries. Only while no event is being delivered.
+    pack(x?: number, y = 0) {
+      for (x = 0; x < ls.length; x++) {
+        if (ls[x].l) {
+          ls[y++] = ls[x];
         }
       }
+      ls.length = y;
+      dead = 0;
     },
-    up(listener: StreamListener<unknown>, x?: number, z?: number, current?: unknown) {
-      for (x = 0, z = buffer.length; x < z; x++) {
-        current = buffer[x];
-        if (!alive && x === z - 1) {
-          listener[success ? 'return' : 'throw'](current);
-        } else {
-          listener.next(current);
+    // See `Stream.emit`.
+    emit(
+      mode: keyof StreamListener<unknown>,
+      value: unknown,
+      y?: number,
+      list?: { l: StreamListener<unknown> | undefined }[],
+      size?: number,
+      err?: unknown[],
+      c?: unknown[],
+    ) {
+      if (!(live! > 1)) {
+        buf.push(value);
+      }
+      list = ls;
+      size = ls.length;
+      if (mode !== 'next') {
+        alive = false;
+        ok = mode === 'return';
+        ls = [];
+        dead = 0;
+      }
+      if (busy) {
+        q.push([mode, value, list, size]);
+        return;
+      }
+      busy = true;
+      for (;;) {
+        for (y = 0; y < size; y++) {
+          if (list[y].l) {
+            c = internal.fire(list[y].l, mode, value);
+            // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- `??=` is not allowed in serialized output.
+            if (!err) {
+              err = c;
+            }
+          }
         }
+        if (!q.length) {
+          break;
+        }
+        [mode, value, list, size] = q.shift()!;
+      }
+      busy = false;
+      if (dead) {
+        internal.pack();
+      }
+      if (err) {
+        throw err[0];
       }
     },
-    on(listener: StreamListener<unknown>, temp = 0): () => void {
+    on(
+      fn: StreamListener<unknown>,
+      x = 0,
+      err?: unknown[],
+      c?: unknown[],
+      m?: keyof StreamListener<unknown>,
+      e?: { l: StreamListener<unknown> | undefined },
+    ) {
       if (live! > 1) {
         // This function is serialized as source text, so it must not reference module bindings.
         throw new Error('Stream consumed');
       }
-      let subscribed = alive;
-      if (alive) {
-        for (temp = 0; temp < count; temp++) {
-          if (!listeners[temp]) {
-            break;
-          }
+      for (; x < buf.length; x++) {
+        m = 'next';
+        if (!alive && x === buf.length - 1) {
+          m = ok ? 'return' : 'throw';
         }
-        if (temp === count) {
-          count++;
+        c = internal.fire(fn, m, buf[x]);
+        // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- `??=` is not allowed in serialized output.
+        if (!err) {
+          err = c;
         }
-        listeners[temp] = listener;
       }
-      internal.up(listener);
+      if (alive) {
+        e = { l: fn };
+        ls.push(e);
+      }
       if (live) {
         live = 2;
-        buffer.length = 0;
+        buf.length = 0;
+      }
+      if (err) {
+        throw err[0];
       }
       return () => {
-        if (alive && subscribed) {
-          subscribed = false;
-          listeners[temp] = undefined;
-          while (count > 0 && !listeners[count - 1]) {
-            count--;
+        // oxlint-disable-next-line typescript/prefer-optional-chain -- `?.` is not allowed in serialized output.
+        if (alive && e && e.l) {
+          e.l = undefined;
+          dead++;
+          if (!busy) {
+            internal.pack();
           }
-          listeners.length = count;
         }
       };
     },
   };
   return {
     __SEROVAL_STREAM__: true,
-    on(listener: StreamListener<unknown>) {
-      return internal.on(listener);
+    on(fn: StreamListener<unknown>) {
+      return internal.on(fn);
     },
     next(value: unknown) {
       if (alive) {
-        internal.flush(value, 'next');
+        internal.emit('next', value);
       }
     },
     throw(value: unknown) {
       if (alive) {
-        internal.flush(value, 'throw');
-        alive = false;
-        success = false;
-        listeners.length = 0;
+        internal.emit('throw', value);
       }
     },
     return(value: unknown) {
       if (alive) {
-        internal.flush(value, 'return');
-        alive = false;
-        success = true;
-        listeners.length = 0;
+        internal.emit('return', value);
       }
     },
   };
 };
 
-export const SERIALIZED_STREAM_CONSTRUCTOR = /* @__PURE__ */ STREAM_CONSTRUCTOR.toString();
+// Indentation is dropped from the output: it only adds bytes. The function must
+// not contain a multi-line string, a template literal or a regular expression
+// that spans a line break, because the replacement would change them.
+export const SERIALIZED_STREAM_CONSTRUCTOR = /* @__PURE__ */ STREAM_CONSTRUCTOR.toString().replace(
+  /\n\s+/g,
+  '\n',
+);
 
 // Serialized via toString() — nested functions must be shorthand methods
 // (see STREAM_CONSTRUCTOR).
