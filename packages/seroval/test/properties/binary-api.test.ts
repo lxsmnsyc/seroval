@@ -2,7 +2,6 @@ import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as binary from '../../src/binary';
 import {
-  SerovalAbortedError,
   type SerovalNode,
   SerovalUnsupportedTypeError,
   type Stream,
@@ -14,8 +13,9 @@ import { type AsyncRoot, asyncRootArb, buildAsyncValue, findAsyncDifference } fr
 import { cutsArb, decode, encode, settleWithin, split } from './binary';
 import findDifference from './compare';
 
-// The binary entry point's own API: sessions that take pushed bytes, abort
-// signals, the pending count, plugin stream sources and size limits.
+// The binary entry point's own API: abort signals, the pending count, a late
+// failure in a session, plugin stream sources and size limits. The session
+// itself is in `session-model.test.ts`.
 
 let unhandled: unknown[] = [];
 
@@ -57,97 +57,6 @@ function getPending(result: object): unknown {
 function rethrow(error: unknown): never {
   throw error;
 }
-
-describe('binary session', () => {
-  it('decodes the pushed chunks', async () => {
-    await fc.assert(
-      fc.asyncProperty(valueArb, cutsArb, async (value, cuts) => {
-        const bytes = await encode(value);
-        const session = binary.createDeserializer({ onError: rethrow });
-        const payload = session.open<unknown>();
-        for (const chunk of split(bytes, cuts)) {
-          payload.push(chunk);
-        }
-        payload.end();
-        const result = await settleWithin(payload.result, 'the payload');
-        expectSame(result.value, value);
-        expect(payload.pending).toBe(0);
-        expect(session.pending).toBe(0);
-      }),
-      FUZZ_PARAMETERS,
-    );
-  });
-
-  it('shares references between payloads', async () => {
-    await fc.assert(
-      fc.asyncProperty(valueArb, valueArb, cutsArb, async (first, second, cuts) => {
-        // One `refs` map for both payloads, as a session expects.
-        const refs = new Map<unknown, number>();
-        const chunks: Uint8Array[][] = [];
-        for (const value of [first, second]) {
-          const parts: Uint8Array[] = [];
-          await settleWithin(
-            new Promise<void>((resolve, reject) => {
-              binary.serialize(value, {
-                refs,
-                onSerialize(bytes) {
-                  parts.push(bytes.slice());
-                },
-                onDone: resolve,
-                onError: reject,
-              });
-            }),
-            'serialize',
-          );
-          chunks.push(parts);
-        }
-        const session = binary.createDeserializer({ onError: rethrow });
-        const decoded: unknown[] = [];
-        for (const parts of chunks) {
-          const payload = session.open<unknown>();
-          for (const part of parts) {
-            for (const piece of split(part, cuts)) {
-              payload.push(piece);
-            }
-          }
-          payload.end();
-          decoded.push((await settleWithin(payload.result, 'the payload')).value);
-        }
-        expectSame(decoded[0], first);
-        expectSame(decoded[1], second);
-      }),
-      FUZZ_PARAMETERS,
-    );
-  });
-
-  it('rejects an aborted payload and every open promise', async () => {
-    unhandled = [];
-    await fc.assert(
-      fc.asyncProperty(asyncRootArb, fc.nat(), async (root, at) => {
-        const bytes = await encode(buildAsyncValue(root));
-        const session = binary.createDeserializer({ onError() {} });
-        const payload = session.open<unknown>();
-        const chunks = split(bytes, [(at % 100) / 100]);
-        for (const chunk of chunks.slice(0, 1)) {
-          payload.push(chunk);
-        }
-        const reason = new Error('stopped');
-        session.abort(reason);
-        expect(session.pending).toBe(0);
-        // Either the root was decoded before the abort, or it rejects with the reason.
-        await payload.result.then(
-          () => undefined,
-          (error: unknown) => {
-            expect(error).toBe(reason);
-          },
-        );
-        expect(() => session.open()).toThrow(SerovalAbortedError);
-        await expectNoUnhandled();
-      }),
-      FUZZ_PARAMETERS,
-    );
-  });
-});
 
 class Late {
   readonly late = true;
