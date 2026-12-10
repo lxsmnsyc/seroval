@@ -12,14 +12,21 @@ import { FUZZ_PARAMETERS, isAdoptedValue, valueArb } from './arbitraries';
 import { settleWithin } from './binary';
 import findDifference from './compare';
 
-// A model test of the binary deserializer session. A run creates payloads
-// that share references, then pushes their bytes in arbitrary chunks, ends,
-// aborts and reads `pending`. The model holds, per payload, how many bytes
-// were pushed and whether the payload ended or aborted. After every command
-// the real session must agree with it: `pending` counts exactly the promises
-// and streams of the decoded value that are still open, nothing is pending
-// once a payload ended or aborted, every promise and stream settles to what
-// its spec says (or to the abort reason), and no rejection goes unhandled.
+// A model test of the binary deserializer session. A run serializes payloads
+// at the same time with one `refs` map, then pushes their bytes in the order
+// the serializer produced the chunks, with the payloads interleaved and the
+// bytes cut at random inside a chunk. It also ends payloads, aborts them (also
+// in the same tick as a push), aborts the session and reads `pending`. The
+// model holds, per payload, how many bytes were pushed and whether it ended or
+// aborted. After every command the real session must agree with it: `pending`
+// is zero once a payload ended or aborted, it is at least the number of
+// promises and streams of the decoded value that are still open, and at most
+// what the open values can hold (the promises and streams that a spec puts
+// inside them), every promise and stream settles to what its spec says (or to
+// the abort reason), and no rejection goes unhandled. Right after a push the
+// count can still include a promise whose value is being built, so only the
+// bounds hold; once a payload has all its bytes and a tick has passed, it is
+// exactly zero.
 
 // A spec describes the value of a payload, because a stream can be read only
 // once: `buildRoot` makes fresh promises and streams from it for each run.
@@ -117,12 +124,12 @@ interface PayloadModel {
   aborted: boolean;
   // Why it aborted, when it did.
   reason?: { value: unknown };
-  // The payloads serialized before this one. They share one `refs` map, so
-  // this one may refer to anything they introduce, and their bytes must be
-  // pushed in full before this one starts.
-  deps: number[];
-  // The byte offsets where a chunk of the serializer ends.
-  boundaries: Set<number>;
+  // The chunks of the serializer, with the byte offset where each ends and its
+  // place `g` in the order of every chunk of every payload. The payloads
+  // share one `refs` map, so a chunk may refer to anything that an earlier
+  // chunk of any payload introduced. Its bytes may only be pushed once every
+  // chunk before it in that order was pushed.
+  chunks: { end: number; g: number }[];
 }
 
 interface Model {
@@ -415,37 +422,62 @@ function buildRoot(root: SRoot): Record<string, unknown> {
   return result;
 }
 
-async function encodeChunked(
-  value: unknown,
+async function serializeInto(
+  root: SRoot,
   refs: Map<unknown, number>,
-): Promise<{ bytes: Uint8Array; boundaries: Set<number> }> {
-  const chunks: Uint8Array[] = [];
-  await settleWithin(
-    new Promise<void>((resolve, reject) => {
-      binary.serialize(value, {
-        refs,
-        onSerialize(chunk) {
-          chunks.push(chunk.slice());
-        },
-        onDone: resolve,
-        onError: reject,
-      });
-    }),
-    'serialize',
-  );
-  let length = 0;
-  const boundaries = new Set<number>([0]);
-  for (const chunk of chunks) {
-    length += chunk.length;
-    boundaries.add(length);
+  chunks: Uint8Array[],
+  places: number[],
+  produced: { count: number },
+): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    binary.serialize(buildRoot(root), {
+      refs,
+      onSerialize(chunk) {
+        chunks.push(chunk.slice());
+        places.push(produced.count++);
+      },
+      onDone: resolve,
+      onError: reject,
+    });
+  });
+}
+
+// Serializes the payloads at the same time with one `refs` map, as a
+// transport that streams them at once would. Returns the bytes of each and
+// the order in which the chunks of all of them were produced.
+async function encodeTogether(
+  roots: SRoot[],
+): Promise<{ bytes: Uint8Array; chunks: { end: number; g: number }[] }[]> {
+  const refs = new Map<unknown, number>();
+  const parts: Uint8Array[][] = [];
+  const order: number[][] = [];
+  const produced = { count: 0 };
+  const done: Promise<void>[] = [];
+  for (const root of roots) {
+    const chunks: Uint8Array[] = [];
+    const places: number[] = [];
+    parts.push(chunks);
+    order.push(places);
+    done.push(serializeInto(root, refs, chunks, places, produced));
   }
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
+  await settleWithin(Promise.all(done), 'serialize');
+  const result: { bytes: Uint8Array; chunks: { end: number; g: number }[] }[] = [];
+  for (const [index, chunks] of parts.entries()) {
+    let length = 0;
+    const ends: { end: number; g: number }[] = [];
+    for (const [k, chunk] of chunks.entries()) {
+      length += chunk.length;
+      ends.push({ end: length, g: order[index][k] });
+    }
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    result.push({ bytes, chunks: ends });
   }
-  return { bytes, boundaries };
+  return result;
 }
 
 async function flush(): Promise<void> {
@@ -454,11 +486,52 @@ async function flush(): Promise<void> {
   });
 }
 
-function isReady(model: Model, state: PayloadModel): boolean {
-  for (const dep of state.deps) {
-    const other = model.payloads[dep];
-    if (other.pushed !== other.total) {
-      return false;
+// The first chunk of a payload that is not in yet.
+function firstOpenChunk(state: PayloadModel): { end: number; g: number } | undefined {
+  for (const chunk of state.chunks) {
+    if (chunk.end > state.pushed) {
+      return chunk;
+    }
+  }
+  return undefined;
+}
+
+// How many bytes of the payload can be pushed now: whole chunks, up to one
+// that follows a chunk of another payload that is not in yet.
+function pushable(model: Model, index: number): number {
+  const state = model.payloads[index];
+  let position = state.pushed;
+  for (const chunk of state.chunks) {
+    if (chunk.end <= position) {
+      continue;
+    }
+    for (const [other, otherState] of model.payloads.entries()) {
+      const open = other === index || otherState.aborted ? undefined : firstOpenChunk(otherState);
+      if (open && open.g < chunk.g) {
+        return position - state.pushed;
+      }
+    }
+    position = chunk.end;
+  }
+  return position - state.pushed;
+}
+
+// A payload that stops before its last byte leaves chunks out that later
+// chunks of the other payloads may refer to.
+function canStopEarly(model: Model, index: number): boolean {
+  const state = model.payloads[index];
+  const open = firstOpenChunk(state);
+  if (!open || state.aborted) {
+    return true;
+  }
+  for (const [other, otherState] of model.payloads.entries()) {
+    const later = other === index || otherState.aborted ? undefined : firstOpenChunk(otherState);
+    if (later) {
+      for (const chunk of otherState.chunks) {
+        if (chunk.end > otherState.pushed && chunk.g > open.g) {
+          return false;
+        }
+      }
     }
   }
   return true;
@@ -517,6 +590,47 @@ async function checkAll(model: Model, real: Real): Promise<void> {
   expect(real.reported, 'errors reported to onError').toEqual([]);
 }
 
+// The most open promises and streams that a payload can hold: each open value
+// that the walk saw, and what its spec says is inside it.
+function countWithinOpen(payload: PayloadReal): number {
+  const seen = new Set<SSpec>();
+  function countItem(entry: SItem): number {
+    if ('list' in entry) {
+      let count = 0;
+      for (const child of entry.list) {
+        count += countItem(child);
+      }
+      return count;
+    }
+    return 'spec' in entry ? countSpec(entry.spec) : 0;
+  }
+  function countSpec(spec: SSpec): number {
+    if (seen.has(spec)) {
+      return 0;
+    }
+    seen.add(spec);
+    const tracked = payload.tracked.get(spec);
+    const settled = tracked && (spec.kind === 'promise' ? tracked.state !== 'open' : tracked.end);
+    let count = settled ? 0 : 1;
+    if (spec.kind === 'promise') {
+      count += countItem(spec.value);
+    } else {
+      for (const entry of spec.items) {
+        count += countItem(entry);
+      }
+      count += countItem(spec.end);
+    }
+    return count;
+  }
+  let total = 0;
+  for (const [spec, tracked] of payload.tracked) {
+    if (spec.kind === 'promise' ? tracked.state === 'open' : !tracked.end) {
+      total += countSpec(spec);
+    }
+  }
+  return total;
+}
+
 // Reads every promise and stream reachable from the decoded value and checks
 // it against the spec and against `pending`.
 async function observe(model: Model, real: Real, index: number): Promise<void> {
@@ -543,8 +657,13 @@ async function observe(model: Model, real: Real, index: number): Promise<void> {
     expect(unsettled, `payload ${index} open values after it stopped`).toBe(0);
   } else {
     // The payload may hold open values that the decoded value does not reach
-    // yet, such as a stream that is decoded before the value that holds it.
+    // yet, such as a stream whose promise is still settling. Those sit inside
+    // an open value, so `pending` cannot exceed what the open values hold.
     expect(unsettled, `payload ${index} open values`).toBeLessThanOrEqual(payload.handle.pending);
+    expect(
+      payload.handle.pending,
+      `payload ${index} pending above its open values`,
+    ).toBeLessThanOrEqual(countWithinOpen(payload));
   }
 }
 
@@ -597,9 +716,12 @@ type SessionCommand = fc.AsyncCommand<Model, Real>;
 class Push implements SessionCommand {
   // A size of 0 pushes up to the next end of a chunk of the serializer, and
   // a negative size pushes every byte that is left.
+  // A watched push reads the decoded value first, then checks that `pending`
+  // right after the push holds no more than the open values can.
   constructor(
     private readonly index: number,
     private readonly size: number,
+    private readonly watch = false,
   ) {}
 
   check(model: Model): boolean {
@@ -607,7 +729,7 @@ class Push implements SessionCommand {
     if (state.aborted) {
       return true;
     }
-    return !state.ended && state.pushed < state.total && isReady(model, state);
+    return !state.ended && pushable(model, this.index % model.payloads.length) > 0;
   }
 
   async run(model: Model, real: Real): Promise<void> {
@@ -618,24 +740,36 @@ class Push implements SessionCommand {
       // Bytes after an abort are dropped without an error.
       payload.handle.push(payload.bytes.slice(state.pushed, state.pushed + (this.size % 7) + 1));
     } else {
-      let size = this.size % (state.total - state.pushed + 1);
+      if (this.watch) {
+        await observe(model, real, index);
+      }
+      const watched = this.watch && payload.result.state === 'ok';
+      // Counted before the push, which settles some of the open values.
+      const bound = watched ? countWithinOpen(payload) : 0;
+      const limit = pushable(model, index);
+      let size = this.size % (limit + 1);
       if (this.size < 0) {
-        size = state.total - state.pushed;
+        size = limit;
       } else if (this.size === 0) {
-        size = 1;
-        while (!state.boundaries.has(state.pushed + size)) {
-          size++;
-        }
+        // Up to the end of the next chunk.
+        size = firstOpenChunk(state)!.end - state.pushed;
       }
       payload.handle.push(payload.bytes.slice(state.pushed, state.pushed + size));
       state.pushed += size;
       checkPendingCoversOpen(model, real);
+      if (watched) {
+        // Whatever the push introduced sits inside a value that was open.
+        expect(
+          payload.handle.pending,
+          `payload ${index} pending right after a push`,
+        ).toBeLessThanOrEqual(bound);
+      }
     }
     await checkAll(model, real);
   }
 
   toString(): string {
-    return `push(${this.index}, ${this.size})`;
+    return `push(${this.index}, ${this.size}${this.watch ? ', watched' : ''})`;
   }
 }
 
@@ -644,7 +778,12 @@ class End implements SessionCommand {
 
   check(model: Model): boolean {
     const state = model.payloads[this.index % model.payloads.length];
-    return state.ended || state.aborted || isReady(model, state) || state.pushed === 0;
+    return (
+      state.ended ||
+      state.aborted ||
+      state.pushed === state.total ||
+      canStopEarly(model, this.index % model.payloads.length)
+    );
   }
 
   async run(model: Model, real: Real): Promise<void> {
@@ -727,7 +866,10 @@ class Abort implements SessionCommand {
   ) {}
 
   check(model: Model): boolean {
-    return model.payloads.length > 0;
+    const index = this.index % model.payloads.length;
+    return (
+      model.payloads[index].pushed === model.payloads[index].total || canStopEarly(model, index)
+    );
   }
 
   async run(model: Model, real: Real): Promise<void> {
@@ -738,9 +880,9 @@ class Abort implements SessionCommand {
     const before = payload.result.state;
     const reason = new Error(`stopped ${index}`);
     let unsure = false;
-    if (this.size !== 0 && !state.aborted && !state.ended && isReady(model, state)) {
-      const size =
-        this.size < 0 ? state.total - state.pushed : this.size % (state.total - state.pushed + 1);
+    const limit = pushable(model, index);
+    if (this.size !== 0 && !state.aborted && !state.ended && limit > 0) {
+      const size = this.size < 0 ? limit : this.size % (limit + 1);
       payload.handle.push(payload.bytes.slice(state.pushed, state.pushed + size));
       state.pushed += size;
       unsure = true;
@@ -820,6 +962,8 @@ const commandsArb = fc.commands<Model, Real, false>(
   [
     fc.tuple(fc.nat(), fc.nat(60)).map(([index, size]) => new Push(index, size)),
     fc.nat().map((index) => new Push(index, 0)),
+    fc.tuple(fc.nat(), fc.nat(60)).map(([index, size]) => new Push(index, size, true)),
+    fc.nat().map((index) => new Push(index, 0, true)),
     fc.nat().map((index) => new Push(index, -1)),
     fc.tuple(fc.nat(), fc.nat(400)).map(([index, size]) => new Push(index, size)),
     fc.nat().map((index) => new End(index)),
@@ -853,7 +997,6 @@ async function createSetup(plans: PayloadPlan[]): Promise<{ model: Model; real: 
   for (let i = 0; i < POOL_SIZE; i++) {
     pool.push({ pool: i });
   }
-  const refs = new Map<unknown, number>();
   const reported: unknown[] = [];
   const session = binary.createDeserializer({
     onError(error) {
@@ -862,25 +1005,22 @@ async function createSetup(plans: PayloadPlan[]): Promise<{ model: Model; real: 
   });
   const model: Model = { payloads: [], sessionAborted: false };
   const real: Real = { session, payloads: [], shared: new Map(), reported };
-  for (const [index, plan] of plans.entries()) {
+  const roots: SRoot[] = [];
+  for (const plan of plans) {
     const fields = plan.root.fields.slice();
-    const deps: number[] = [];
-    for (let before = 0; before < index; before++) {
-      deps.push(before);
-    }
     for (const slot of plan.pool) {
       fields.push([`$pool${slot}`, { value: pool[slot] }]);
     }
-    const root = { fields, specs: plan.root.specs };
-    // One `refs` map for every payload, as a session expects.
-    const { bytes, boundaries } = await encodeChunked(buildRoot(root), refs);
+    roots.push({ fields, specs: plan.root.specs });
+  }
+  const encoded = await encodeTogether(roots);
+  for (const [index, { bytes, chunks }] of encoded.entries()) {
     model.payloads.push({
       total: bytes.length,
       pushed: 0,
       ended: false,
       aborted: false,
-      deps,
-      boundaries,
+      chunks,
     });
     const result: PayloadReal['result'] = { state: 'open', value: undefined };
     const handle = session.open<Record<string, unknown>>();
@@ -894,7 +1034,7 @@ async function createSetup(plans: PayloadPlan[]): Promise<{ model: Model; real: 
         result.value = error;
       },
     );
-    real.payloads.push({ bytes, handle, result, root, tracked: new Map(), pool });
+    real.payloads.push({ bytes, handle, result, root: roots[index], tracked: new Map(), pool });
   }
   return { model, real };
 }
@@ -911,18 +1051,26 @@ describe('binary session model', () => {
           await fc.asyncModelRun(() => setup, commands);
           // Then every payload that is still whole gets the rest of its bytes,
           // in the order the serializer produced them, and ends.
-          const rest: SessionCommand[] = [];
+          // The payloads take turns, because one waits for chunks of another.
+          for (let moved = true; moved;) {
+            moved = false;
+            for (let index = 0; index < setup.model.payloads.length; index++) {
+              const state = setup.model.payloads[index];
+              if (!state.aborted && !state.ended && pushable(setup.model, index) > 0) {
+                await new Push(index, -1).run(setup.model, setup.real);
+                moved = true;
+              }
+            }
+          }
           for (let index = 0; index < setup.model.payloads.length; index++) {
-            rest.push(
-              new Push(index, -1),
+            for (const command of [
               new Observe(index),
               new End(index),
               new PushAfterEnd(index, 7),
-            );
-          }
-          for (const command of rest) {
-            if (command.check(setup.model)) {
-              await command.run(setup.model, setup.real);
+            ]) {
+              if (command.check(setup.model)) {
+                await command.run(setup.model, setup.real);
+              }
             }
           }
           // Let rejections that nothing handles reach `unhandledRejection`.

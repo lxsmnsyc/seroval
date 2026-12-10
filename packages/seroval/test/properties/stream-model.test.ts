@@ -11,6 +11,13 @@ import { FUZZ_PARAMETERS } from './arbitraries';
 // The model is an array of events and an ended flag. Each listener must have
 // received exactly the model's events for the span it was subscribed.
 
+// Two behaviors of `createStream` are not in the model, because the docs do not
+// describe them and a fix is in a separate PR (`fix/stream-listener-dispatch`).
+// That PR adds them to the model:
+// - a listener that throws on `return` or `throw` leaves the stream open, so
+//   a later `next` is still accepted and the other listeners get no end;
+// - a listener added from inside a `next` callback gets that value twice.
+
 interface StreamEvent {
   type: 'next' | 'throw' | 'return';
   value: number;
