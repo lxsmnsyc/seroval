@@ -179,7 +179,7 @@ const RequestPlugin = /* @__PURE__ */ createPlugin<Request, RequestNode, Request
     deserialize(data) {
       // A payload shared between Request values would hand each of them the
       // same body. `copyRequestOptions` also claims the body and headers.
-      claim(data);
+      claim(data, 'seroval-plugins/web/Request', 'options');
       return new Request(data.url, copyRequestOptions(data.options));
     },
   },

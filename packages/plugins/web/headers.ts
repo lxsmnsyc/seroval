@@ -64,7 +64,7 @@ const HeadersPlugin = /* @__PURE__ */ createPlugin<
     },
     validate: { value: isHeadersInit },
     deserialize(data) {
-      return new Headers(copyEntries(data.value));
+      return new Headers(copyEntries(data.value, 'seroval-plugins/web/Headers', 'value'));
     },
   },
 });
