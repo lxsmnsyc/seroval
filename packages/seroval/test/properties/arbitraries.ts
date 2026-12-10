@@ -147,12 +147,16 @@ const WELL_KNOWN_SYMBOLS = [
  * Values registered with `createReference`. Every mode must hand back the
  * registered value itself, not a copy.
  */
-export const REFERENCES: ReadonlySet<unknown> = new Set([
-  createReference('properties:function', () => 'reference'),
-  createReference('properties:object', { value: 'reference' }),
-  createReference('', { value: 'empty id' }),
-  createReference('quote"\\\n</script>', { value: 'tricky id' }),
-]);
+export const REFERENCE_IDS: ReadonlyMap<unknown, string> = new Map(
+  [
+    ['properties:function', () => 'reference'],
+    ['properties:object', { value: 'reference' }],
+    ['', { value: 'empty id' }],
+    ['quote"\\\n</script>', { value: 'tricky id' }],
+  ].map(([id, value]) => [createReference(id as string, value), id as string]),
+);
+
+export const REFERENCES: ReadonlySet<unknown> = new Set(REFERENCE_IDS.keys());
 
 const temporalArb = fc.oneof(
   fc

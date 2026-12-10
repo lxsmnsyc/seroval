@@ -204,8 +204,11 @@ async function findStreamDifference(
       return `${path}: ${read.chunks.length} chunks instead of ${spec.chunks.length}`;
     }
   } else {
-    // An error discards the chunks that were not read yet, so only the
-    // chunks that arrived before it need to match.
+    // An error discards the chunks that were not read yet, so the chunks that
+    // arrived before it are a prefix of the chunks that were sent.
+    if (read.chunks.length > spec.chunks.length) {
+      return `${path}: ${read.chunks.length} chunks, more than the ${spec.chunks.length} sent`;
+    }
     if (read.error.length === 0) {
       return `${path}: the stream ended without its error`;
     }
@@ -352,6 +355,7 @@ async function findPluginDifference(
           'credentials',
           'mode',
           'redirect',
+          'referrer',
           'referrerPolicy',
           'integrity',
           'keepalive',

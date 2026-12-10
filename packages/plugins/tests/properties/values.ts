@@ -23,6 +23,8 @@ const NAME_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01234567
 
 const HEADER_VALUE_CHARS = ' !"#$%&\'()*+,-./0123456789:;<=>?@AZaz[]^_`{|}~\u00e9\u00ff';
 
+// A header name has only the characters of a token, and these are the ones that
+// the generator uses: letters, digits and a dash (NAME_CHARS).
 const headerNameArb = fc.oneof(
   {
     weight: 4,
@@ -35,7 +37,8 @@ const headerNameArb = fc.oneof(
   { weight: 1, arbitrary: fc.constantFrom('set-cookie', 'Set-Cookie', 'content-type', 'X-Custom') },
 );
 
-// A header value has no leading or trailing space, and only Latin-1 characters.
+// A header value has no leading or trailing space, no control characters and
+// only Latin-1 characters, which is all that `Headers` accepts and keeps as is.
 const headerValueArb = fc
   .string({
     unit: fc.constantFrom(...HEADER_VALUE_CHARS.split('')),
@@ -246,6 +249,7 @@ const requestArb = fc
     credentials: fc.constantFrom('omit', 'same-origin', 'include'),
     mode: fc.constantFrom('cors', 'same-origin'),
     redirect: fc.constantFrom('follow', 'error', 'manual'),
+    referrer: fc.oneof(fc.constantFrom('', 'about:client'), fc.webUrl()),
     referrerPolicy: fc.constantFrom('', 'no-referrer', 'origin', 'same-origin', 'unsafe-url'),
     integrity: fc.constantFrom('', 'sha256-abc'),
     keepalive: fc.boolean(),
@@ -319,6 +323,17 @@ const ASYNC_ARBS = [...STREAM_ARBS, blobArb, fileArb, fileFormDataArb];
 
 /** Values that the synchronous modes keep: no stream, no body, no bytes to read. */
 export const syncPluginArb: fc.Arbitrary<unknown> = fc.oneof(...SYNC_ARBS);
+
+/** The values whose binary payload a forged payload is made from. */
+export const payloadSourceArb: fc.Arbitrary<unknown> = fc.oneof(
+  settledPluginArb,
+  blobArb,
+  fileArb,
+  fileFormDataArb,
+  requestArb,
+  responseArb,
+  streamArb,
+);
 
 /** Values for the async and binary modes. */
 export const asyncPluginArb: fc.Arbitrary<unknown> = fc.oneof(...ASYNC_ARBS);

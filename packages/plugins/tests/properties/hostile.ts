@@ -1,8 +1,8 @@
 // oxlint-disable no-unsafe-type-assertion -- The generators build malformed input on purpose.
 import fc from 'fast-check';
-import { createReference } from 'seroval';
+import { createReference, createStream } from 'seroval';
 import { PLUGINS } from './plugins';
-import { settledPluginArb } from './values';
+import { payloadSourceArb, settledPluginArb } from './values';
 
 // Input that an attacker could send to a plugin: a payload under the tag of a
 // real plugin, with fields that the plugin does not expect. An encoder that
@@ -224,10 +224,68 @@ function createDataArb(tag: string): fc.Arbitrary<unknown> {
   );
 }
 
-/** A payload under the tag of a real plugin. */
-export const payloadArb: fc.Arbitrary<Payload> = fc
+interface WritingPlugin {
+  tag: string;
+  test(value: unknown): boolean;
+  binary: { serialize(value: unknown, ctx: unknown): unknown };
+}
+
+// A plugin encodes a stream through the context of the encoder. A closed stream
+// with one chunk is enough for a payload.
+function createEncoderContext(): { addCleanup(): void; streamSource(): unknown } {
+  return {
+    addCleanup() {
+      // no-op
+    },
+    streamSource() {
+      const stream = createStream();
+      stream.next(1);
+      stream.return(undefined);
+      return stream;
+    },
+  };
+}
+
+// The payload that the real plugin writes for a real value, with up to two of
+// its fields replaced. The plugin's validators accept the payload unless a
+// field was replaced, so the replacement is what the plugin has to withstand.
+const validPayloadArb: fc.Arbitrary<Payload> = payloadSourceArb.chain((value) => {
+  for (const entry of PLUGINS) {
+    const plugin = entry as WritingPlugin;
+    if (!plugin.test(value)) {
+      continue;
+    }
+    const written: unknown = plugin.binary.serialize(value, createEncoderContext());
+    const base: Record<string, unknown> = Object.assign({}, written);
+    const keys = Object.keys(base);
+    const tag = getTag(plugin);
+    return fc
+      .oneof(
+        { weight: 3, arbitrary: fc.constant<string[]>([]) },
+        { weight: 3, arbitrary: fc.subarray(keys, { maxLength: Math.min(2, keys.length) }) },
+      )
+      .chain((names) =>
+        fc.tuple(...names.map((name) => getFieldArb(name))).map((values) => {
+          const data = { ...base };
+          for (let i = 0; i < names.length; i++) {
+            data[names[i]] = values[i];
+          }
+          return { tag, data };
+        }),
+      );
+  }
+  throw new Error('no plugin handles a generated value');
+});
+
+const anyPayloadArb: fc.Arbitrary<Payload> = fc
   .constantFrom(...PLUGIN_TAGS)
   .chain((tag) => createDataArb(tag).map((data) => ({ tag, data })));
+
+/** A payload under the tag of a real plugin: mostly valid, sometimes not. */
+export const payloadArb: fc.Arbitrary<Payload> = fc.oneof(
+  { weight: 4, arbitrary: validPayloadArb },
+  { weight: 1, arbitrary: anyPayloadArb },
+);
 
 export function getTag(plugin: unknown): string {
   return (plugin as { tag: string }).tag;

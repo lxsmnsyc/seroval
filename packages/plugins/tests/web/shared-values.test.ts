@@ -95,6 +95,12 @@ const CASES: [string, Plugin<any, any>[], () => unknown, (root: Node) => Node][]
     (root) => shareNested(root, 'options', 'seroval-plugins/web/Headers'),
   ],
   [
+    'Response headers',
+    [ResponsePlugin],
+    () => new Response('a', { headers: { a: 'b' } }),
+    (root) => shareNested(root, 'options', 'seroval-plugins/web/Headers'),
+  ],
+  [
     'ReadableStream source',
     [ReadableStreamPlugin],
     () => stream(),
@@ -110,6 +116,7 @@ const TAGS: Record<string, string> = {
   'FormData entries': 'seroval-plugins/web/FormData',
   'Response body': 'seroval-plugins/web/Response',
   'Request headers': 'seroval-plugins/web/Request',
+  'Response headers': 'seroval-plugins/web/Response',
   'ReadableStream source': 'seroval/plugins/web/ReadableStream',
 };
 

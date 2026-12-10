@@ -1,7 +1,6 @@
 import { type Plugin, createReference } from 'seroval';
 import { vi } from 'vitest';
-import { getReferenceID } from '../../../seroval/src/core/reference';
-import { REFERENCES } from '../../../seroval/test/properties/arbitraries';
+import { REFERENCE_IDS } from '../../../seroval/test/properties/arbitraries';
 import {
   AbortSignalPlugin,
   BlobPlugin,
@@ -22,11 +21,8 @@ import {
 // The core generator registers its references with its own copy of seroval's
 // source. The plugins use the built copy, which has its own registry, so each
 // reference is registered again under the same id.
-for (const reference of REFERENCES) {
-  const id = getReferenceID(reference);
-  if (id !== undefined) {
-    createReference(id, reference);
-  }
+for (const [reference, id] of REFERENCE_IDS) {
+  createReference(id, reference);
 }
 
 // `ImageData` is not available under Node, so a minimal stand-in has the

@@ -19,23 +19,9 @@ watchUnhandled();
 
 const DECODE_TIMEOUT = 5000;
 
-// With `FUZZ_STRICT_ERRORS=1`, only seroval's own errors count, which finds
-// input that the plugins do not validate yet.
-const STRICT_ERRORS = !!process.env.FUZZ_STRICT_ERRORS;
-
-// A header or a request that the platform refuses throws its own TypeError or
-// RangeError. Every other error is one of seroval's.
+// Decoding wraps whatever a plugin throws, so every refusal is a SerovalError.
 function isExpectedError(error: unknown): boolean {
-  if (error instanceof SerovalError) {
-    return true;
-  }
-  if (STRICT_ERRORS) {
-    return false;
-  }
-  if (error instanceof RangeError && error.message.includes('call stack')) {
-    return false;
-  }
-  return error instanceof TypeError || error instanceof RangeError || error instanceof DOMException;
+  return error instanceof SerovalError;
 }
 
 function expectError(error: unknown, source: string): void {

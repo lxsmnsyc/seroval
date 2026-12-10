@@ -132,6 +132,10 @@ function mutatePluginNodes(
     if (typeof node.s !== 'object' || node.s === null) {
       node.s = {};
     }
+    // The fields of an array have no length to rename to.
+    if (Array.isArray(node.s)) {
+      continue;
+    }
     const fields = node.s as Record<string, unknown>;
     const known = Object.keys(fields);
     const key = known.length > 0 ? known[field % known.length] : 'value';
