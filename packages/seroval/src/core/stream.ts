@@ -14,6 +14,28 @@ export interface StreamListener<T> {
   return(value: T): void;
 }
 
+type PendingEvent<T> = [
+  mode: 'next' | 'throw' | 'return',
+  value: unknown,
+  list: (StreamListener<T> | undefined)[],
+  size: number,
+];
+
+// Calls one listener and returns the error it threw, wrapped, if any.
+function fireListener<T>(
+  listener: StreamListener<T>,
+  mode: 'next' | 'throw' | 'return',
+  value: unknown,
+): [unknown] | undefined {
+  try {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stream does not know its value type here.
+    listener[mode](value as T);
+  } catch (error) {
+    return [error];
+  }
+  return undefined;
+}
+
 /**
  * An internal class rather than a tagged POJO: identity is checked with
  * `instanceof`, which untrusted input cannot forge. The class is exported
@@ -27,15 +49,16 @@ export interface StreamListener<T> {
  * implementations in sync.
  */
 export class Stream<T> {
-  private buffer: unknown[] = [];
+  private readonly buffer: unknown[] = [];
   private listeners: (StreamListener<T> | undefined)[] = [];
+  // Events sent while another one is being delivered.
+  private readonly queue: PendingEvent<T>[] = [];
   private alive = true;
   private success = false;
-  private count = 0;
-  // Depth of `next` dispatches in progress. While it is above 0, unsubscribing
-  // leaves the slot empty and a new listener takes a fresh slot, so the
-  // dispatch loop sees neither a listener added during it nor a reused slot.
-  private dispatching = 0;
+  // Whether events are being delivered. While it is set, unsubscribing leaves
+  // the slot empty and a new listener takes a fresh slot, so an event never
+  // reaches a listener added after it or a slot that was reused.
+  private busy = false;
   // 1 marks a live receiver: it drops its buffer after the first listener.
   // 2 marks one that has been consumed.
   private live: number | undefined;
@@ -44,83 +67,44 @@ export class Stream<T> {
     this.live = live;
   }
 
-  private trim(): void {
-    while (this.count > 0 && !this.listeners[this.count - 1]) {
-      this.count--;
+  // Records the event and delivers it. An event sent from inside a listener
+  // waits until the current one has reached every listener, so all listeners
+  // see the events in the order they were sent. Every listener is called even
+  // when one throws. The outermost call rethrows the first error afterward.
+  private emit(mode: 'next' | 'throw' | 'return', value: unknown): void {
+    if (!(this.live! > 1)) {
+      this.buffer.push(value);
     }
-    this.listeners.length = this.count;
-  }
-
-  // Calls every listener, even after one throws, then rethrows the first error.
-  // A `next` dispatch stops when a listener ended the stream, because every
-  // listener has received the end event by then.
-  private send(
-    list: (StreamListener<T> | undefined)[],
-    size: number,
-    value: unknown,
-    mode: 'next' | 'throw' | 'return',
-  ): void {
-    let failed = false;
-    let error: unknown;
-    for (let x = 0; x < size; x++) {
-      if (mode === 'next' && !this.alive) {
-        break;
-      }
-      const listener = list[x];
-      if (listener) {
-        try {
-          listener[mode](value as T);
-        } catch (cause) {
-          if (!failed) {
-            failed = true;
-            error = cause;
-          }
+    let list = this.listeners;
+    let size = list.length;
+    if (mode !== 'next') {
+      // Ending before any delivery means a listener that throws cannot keep the stream open.
+      this.alive = false;
+      this.success = mode === 'return';
+      this.listeners = [];
+    }
+    if (this.busy) {
+      this.queue.push([mode, value, list, size]);
+      return;
+    }
+    this.busy = true;
+    let failure: [unknown] | undefined;
+    for (;;) {
+      for (let x = 0; x < size; x++) {
+        const listener = list[x];
+        if (listener) {
+          const caught = fireListener(listener, mode, value);
+          failure ??= caught;
         }
       }
-    }
-    if (failed) {
-      throw error;
-    }
-  }
-
-  private flush(value: unknown): void {
-    if (!(this.live! > 1)) {
-      this.buffer.push(value);
-    }
-    // Only the listeners present now get the value. Later ones replay it.
-    this.dispatching++;
-    try {
-      this.send(this.listeners, this.count, value, 'next');
-    } finally {
-      if (!--this.dispatching) {
-        this.trim();
+      if (!this.queue.length) {
+        break;
       }
+      [mode, value, list, size] = this.queue.shift()!;
     }
-  }
-
-  // Ends the stream before calling any listener, so a listener that throws
-  // cannot leave it open.
-  private end(value: unknown, success: boolean): void {
-    if (!(this.live! > 1)) {
-      this.buffer.push(value);
-    }
-    const list = this.listeners;
-    const size = this.count;
-    this.alive = false;
-    this.success = success;
-    this.listeners = [];
-    this.count = 0;
-    this.send(list, size, value, success ? 'return' : 'throw');
-  }
-
-  private replay(listener: StreamListener<T>): void {
-    for (let x = 0, z = this.buffer.length; x < z; x++) {
-      const current = this.buffer[x];
-      if (!this.alive && x === z - 1) {
-        listener[this.success ? 'return' : 'throw'](current as T);
-      } else {
-        listener.next(current as T);
-      }
+    this.busy = false;
+    if (failure) {
+      throw failure[0];
     }
   }
 
@@ -128,34 +112,41 @@ export class Stream<T> {
     if (this.live! > 1) {
       throw new SerovalStreamConsumedError();
     }
+    // Replay up to the live end of the buffer: the listener is not subscribed
+    // yet, so events sent during the replay arrive only through it, in order.
+    let failure: [unknown] | undefined;
+    for (let x = 0; x < this.buffer.length; x++) {
+      let mode: 'next' | 'throw' | 'return' = 'next';
+      if (!this.alive && x === this.buffer.length - 1) {
+        mode = this.success ? 'return' : 'throw';
+      }
+      const caught = fireListener(listener, mode, this.buffer[x]);
+      failure ??= caught;
+    }
     let subscribed = this.alive;
     let temp = 0;
     if (subscribed) {
-      if (this.dispatching) {
-        temp = this.count;
-      } else {
-        for (; temp < this.count; temp++) {
-          if (!this.listeners[temp]) {
-            break;
-          }
-        }
-      }
-      if (temp === this.count) {
-        this.count++;
+      temp = this.busy ? -1 : this.listeners.indexOf(undefined);
+      if (temp < 0) {
+        temp = this.listeners.length;
       }
       this.listeners[temp] = listener;
     }
-    this.replay(listener);
     if (this.live) {
       this.live = 2;
       this.buffer.length = 0;
+    }
+    if (failure) {
+      throw failure[0];
     }
     return () => {
       if (this.alive && subscribed) {
         subscribed = false;
         this.listeners[temp] = undefined;
-        if (!this.dispatching) {
-          this.trim();
+        if (!this.busy) {
+          while (this.listeners.length && !this.listeners[this.listeners.length - 1]) {
+            this.listeners.pop();
+          }
         }
       }
     };
@@ -177,19 +168,19 @@ export class Stream<T> {
 
   next(value: T): void {
     if (this.alive) {
-      this.flush(value);
+      this.emit('next', value);
     }
   }
 
   throw(value: unknown): void {
     if (this.alive) {
-      this.end(value, false);
+      this.emit('throw', value);
     }
   }
 
   return(value: T): void {
     if (this.alive) {
-      this.end(value, true);
+      this.emit('return', value);
     }
   }
 }

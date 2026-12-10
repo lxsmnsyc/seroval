@@ -158,7 +158,7 @@ describe.each(IMPLEMENTATIONS)('%s', (_name, make) => {
     });
   });
 
-  it('sends no value to later listeners after a listener ended the stream', () => {
+  it('gives later listeners the value, then the end, when a listener ends the stream', () => {
     const s = make();
     const log: unknown[] = [];
     s.on({
@@ -170,6 +170,48 @@ describe.each(IMPLEMENTATIONS)('%s', (_name, make) => {
     });
     s.on(record(log, 'B'));
     s.next(1);
-    expect(log).toEqual([['B', 'return', 7]]);
+    expect(log).toEqual([
+      ['B', 'next', 1],
+      ['B', 'return', 7],
+    ]);
+  });
+
+  it('delivers an event sent from a listener after the current one reaches everyone', () => {
+    const s = make();
+    const log: unknown[] = [];
+    let sent = false;
+    s.on({
+      next() {
+        if (!sent) {
+          sent = true;
+          s.next(2);
+        }
+      },
+      return() {},
+      throw() {},
+    });
+    s.on(record(log, 'B'));
+    s.next(1);
+    expect(log).toEqual([
+      ['B', 'next', 1],
+      ['B', 'next', 2],
+    ]);
+  });
+
+  it('ends a listener once when it ends the stream during its replay', () => {
+    const s = make();
+    const log: unknown[] = [];
+    s.next(1);
+    s.next(2);
+    s.on({
+      next() {
+        s.return(99);
+      },
+      return(value) {
+        log.push(['return', value]);
+      },
+      throw() {},
+    });
+    expect(log).toEqual([['return', 99]]);
   });
 });

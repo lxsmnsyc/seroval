@@ -71,152 +71,150 @@ interface AsyncIteratorInstance {
 // `live` = 1 keeps history only until the first listener subscribes, then
 // forwards each value and refuses a second listener, so delivered values are
 // not retained. Absent, every listener gets the full history.
+// Local names are short on purpose: the source is sent in every output that holds a stream.
 export const STREAM_CONSTRUCTOR = (live?: number) => {
-  const buffer: unknown[] = [];
-  let listeners: (StreamListener<unknown> | undefined)[] = [];
+  const buf: unknown[] = [];
+  const q: [
+    keyof StreamListener<unknown>,
+    unknown,
+    (StreamListener<unknown> | undefined)[],
+    number,
+  ][] = [];
+  let ls: (StreamListener<unknown> | undefined)[] = [];
   let alive = true;
-  let success = false;
-  let count = 0;
-  // Depth of `next` dispatches in progress (see Stream).
-  let dispatching = 0;
+  let ok = false;
+  let busy = false;
   const internal = {
-    trim() {
-      while (count > 0 && !listeners[count - 1]) {
-        count--;
-      }
-      listeners.length = count;
-    },
-    send(
-      list: (StreamListener<unknown> | undefined)[],
-      size: number,
-      value: unknown,
-      mode: keyof StreamListener<unknown>,
-      x?: number,
-      failed?: boolean,
-      error?: unknown,
-      listener?: StreamListener<unknown>,
-    ) {
-      for (x = 0; x < size; x++) {
-        if (mode === 'next' && !alive) {
-          break;
-        }
-        listener = list[x];
-        if (listener) {
-          try {
-            listener[mode](value);
-          } catch (cause) {
-            if (!failed) {
-              failed = true;
-              error = cause;
-            }
-          }
-        }
-      }
-      if (failed) {
-        throw error;
-      }
-    },
-    flush(value: unknown) {
-      if (!(live! > 1)) {
-        buffer.push(value);
-      }
-      dispatching++;
+    fire(fn: StreamListener<unknown>, mode: keyof StreamListener<unknown>, value: unknown) {
       try {
-        internal.send(listeners, count, value, 'next');
-      } finally {
-        if (!--dispatching) {
-          internal.trim();
-        }
+        fn[mode](value);
+      } catch (error) {
+        return [error];
       }
+      return undefined;
     },
-    end(
+    // See `Stream.emit`.
+    emit(
+      mode: keyof StreamListener<unknown>,
       value: unknown,
-      ok: boolean,
+      y?: number,
       list?: (StreamListener<unknown> | undefined)[],
       size?: number,
+      err?: unknown[],
+      c?: unknown[],
     ) {
       if (!(live! > 1)) {
-        buffer.push(value);
+        buf.push(value);
       }
-      list = listeners;
-      size = count;
-      alive = false;
-      success = ok;
-      listeners = [];
-      count = 0;
-      internal.send(list, size, value, ok ? 'return' : 'throw');
-    },
-    up(listener: StreamListener<unknown>, x?: number, z?: number, current?: unknown) {
-      for (x = 0, z = buffer.length; x < z; x++) {
-        current = buffer[x];
-        if (!alive && x === z - 1) {
-          listener[success ? 'return' : 'throw'](current);
-        } else {
-          listener.next(current);
-        }
+      list = ls;
+      size = ls.length;
+      if (mode !== 'next') {
+        alive = false;
+        ok = mode === 'return';
+        ls = [];
       }
-    },
-    on(listener: StreamListener<unknown>, temp = 0): () => void {
-      if (live! > 1) {
-        // This function is serialized as source text, so it must not reference module bindings.
-        throw new Error('Stream consumed');
+      if (busy) {
+        q.push([mode, value, list, size]);
+        return;
       }
-      let subscribed = alive;
-      if (alive) {
-        if (dispatching) {
-          temp = count;
-        } else {
-          for (temp = 0; temp < count; temp++) {
-            if (!listeners[temp]) {
-              break;
+      busy = true;
+      for (;;) {
+        for (y = 0; y < size; y++) {
+          if (list[y]) {
+            c = internal.fire(list[y]!, mode, value);
+            // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- `??=` is not allowed in serialized output.
+            if (!err) {
+              err = c;
             }
           }
         }
-        if (temp === count) {
-          count++;
+        if (!q.length) {
+          break;
         }
-        listeners[temp] = listener;
+        [mode, value, list, size] = q.shift()!;
       }
-      internal.up(listener);
-      if (live) {
-        live = 2;
-        buffer.length = 0;
+      busy = false;
+      if (err) {
+        throw err[0];
       }
-      return () => {
-        if (alive && subscribed) {
-          subscribed = false;
-          listeners[temp] = undefined;
-          if (!dispatching) {
-            internal.trim();
-          }
-        }
-      };
     },
   };
   return {
     __SEROVAL_STREAM__: true,
-    on(listener: StreamListener<unknown>) {
-      return internal.on(listener);
+    on(
+      fn: StreamListener<unknown>,
+      x = 0,
+      err?: unknown[],
+      c?: unknown[],
+      temp = 0,
+      sub?: boolean,
+      m?: keyof StreamListener<unknown>,
+    ) {
+      if (live! > 1) {
+        // This function is serialized as source text, so it must not reference module bindings.
+        throw new Error('Stream consumed');
+      }
+      for (; x < buf.length; x++) {
+        m = 'next';
+        if (!alive && x === buf.length - 1) {
+          m = ok ? 'return' : 'throw';
+        }
+        c = internal.fire(fn, m, buf[x]);
+        // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- `??=` is not allowed in serialized output.
+        if (!err) {
+          err = c;
+        }
+      }
+      sub = alive;
+      if (sub) {
+        temp = busy ? -1 : ls.indexOf(undefined);
+        if (temp < 0) {
+          temp = ls.length;
+        }
+        ls[temp] = fn;
+      }
+      if (live) {
+        live = 2;
+        buf.length = 0;
+      }
+      if (err) {
+        throw err[0];
+      }
+      return () => {
+        if (alive && sub) {
+          sub = false;
+          ls[temp] = undefined;
+          if (!busy) {
+            while (ls.length && !ls[ls.length - 1]) {
+              ls.pop();
+            }
+          }
+        }
+      };
     },
     next(value: unknown) {
       if (alive) {
-        internal.flush(value);
+        internal.emit('next', value);
       }
     },
     throw(value: unknown) {
       if (alive) {
-        internal.end(value, false);
+        internal.emit('throw', value);
       }
     },
     return(value: unknown) {
       if (alive) {
-        internal.end(value, true);
+        internal.emit('return', value);
       }
     },
   };
 };
 
-export const SERIALIZED_STREAM_CONSTRUCTOR = /* @__PURE__ */ STREAM_CONSTRUCTOR.toString();
+// Indentation is dropped from the output: it only adds bytes.
+export const SERIALIZED_STREAM_CONSTRUCTOR = /* @__PURE__ */ STREAM_CONSTRUCTOR.toString().replace(
+  /\n\s+/g,
+  '\n',
+);
 
 // Serialized via toString() — nested functions must be shorthand methods
 // (see STREAM_CONSTRUCTOR).

@@ -75,9 +75,11 @@ stream.return('done');
 
 A stream ends after `throw` or `return`. Later calls do nothing.
 
-A listener receives each value once. A listener added from inside a `next` callback gets the values sent so far, including the one being delivered, and then only later values. A listener removed during a `next` call does not receive that value.
+A listener receives each value once, in the order the values were sent. A listener added from inside a `next` callback gets the values sent so far, including the one being delivered, and then only later values. A listener removed during a `next` call does not receive that value if it is removed before its turn. Removing a listener after the stream has ended does nothing.
 
-If a listener throws, the other listeners still get the event. After all of them have run, `next`, `throw` or `return` throws the first error to its caller. This holds for `throw` and `return` too: the stream ends before any listener runs, so a listener that throws does not keep it open. A listener that throws from `next` does not end the stream either.
+A call made from inside a listener, such as `next` or `return`, takes effect at once: the stream records the event and, for `throw` and `return`, ends. The listeners get the event after the current one has reached every listener. When a listener ends the stream during `next`, the listeners after it still get the value and then the end. A listener added later gets the values and then the end as one replay.
+
+If a listener throws, the other listeners still get the event. Then `next`, `throw` or `return` throws the first error to its caller and discards the later ones. The stream ends before any listener runs, so a listener that throws from `throw` or `return` does not keep it open, and one that throws from `next` does not end it. `on` works the same way for the replay: it adds the listener, then throws the first error.
 
 With `crossSerializeStream`, each call to the stream becomes one chunk:
 
