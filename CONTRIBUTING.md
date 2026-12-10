@@ -62,6 +62,14 @@ Rebuild `seroval` after changing it, or the plugins tests will run against the o
 - The example tests that stay are the ones for what a property cannot say: exact error codes, a browser without `Request.body`, a missing Web API, stream cleanup and lifecycle, name-preserving transforms and hostile payloads written byte by byte.
 - `tests/web/output.test.ts` is a snapshot of the output text for one example of each plugin.
 
+`packages/transport/test/properties` does the same for `@seroval/transport`. It imports the value generator, the async value generator and the comparison of `packages/seroval/test/properties` by relative path. Build `seroval` before running it, since the transport reads the built `seroval`.
+
+- `round-trip.test.ts` sends generated values, and values with promises, streams and async iterables, through every format (`json`, `js`, `binary`) over every carrier (direct messages, frames cut at random places, web streams, `Response`, Node streams). It also checks that `sharedRefs` shares references across values only when it is set, and that a thenable value is refused and its `then` never called.
+- `frame.test.ts` encodes and decodes frames, cuts the bytes at every boundary and in random chunks (including empty ones), and feeds the decoder random and changed bytes. It must fail with a `SerovalTransportError` or decode.
+- `untrusted.test.ts` changes the messages and the bytes a reader gets, over web streams, `Response` and Node streams. The reader must fail with a seroval or transport error, never hang, and settle every promise and stream it handed out. `form.test.ts` does the same for form data and checks files, blobs and form data inside values.
+- `lifecycle.test.ts` stops a stream half way (writer `close` and `cancel`, abort signals, `reader.end`) and checks that every promise and stream settles. `keys.test.ts` checks the keys of one reader and writer against a model.
+- The example tests that stay are the ones for what a property cannot say: the wire shape of a message, exact error messages, backpressure, stream cleanup, memory and timing.
+
 To search longer, run them from the package folder with more runs:
 
 ```bash
@@ -69,6 +77,9 @@ cd packages/seroval
 FUZZ_RUNS=2000 pnpm fuzz
 
 cd ../plugins
+FUZZ_RUNS=2000 pnpm fuzz
+
+cd ../transport
 FUZZ_RUNS=2000 pnpm fuzz
 ```
 
@@ -80,7 +91,7 @@ These environment variables control a run:
 
 CI uses a new random seed on every run, so a property can fail on a change that did not cause it. A failing property prints its seed and path. Replay it with `FUZZ_SEED=<seed> FUZZ_PATH=<path> npx vitest run test/properties` (`tests/properties` in `packages/plugins`). Such a failure is a real bug in seroval or in the generator, not a flake: do not rerun until it passes. Report it, or fix it with a property or a regular test in `test/` that fails first.
 
-`packages/seroval/vitest.config.ts` and `packages/plugins/vitest.config.ts` set a 30 second timeout per test, because a property makes hundreds of runs. One run that never settles fails after 30 seconds and prints its seed.
+`packages/seroval/vitest.config.ts`, `packages/plugins/vitest.config.ts` and `packages/transport/vitest.config.ts` set a 30 second timeout per test, because a property makes hundreds of runs. One run that never settles fails after 30 seconds and prints its seed.
 
 ## Linting and formatting
 

@@ -33,7 +33,7 @@ cd packages/plugins && npx vitest run
 
 Run vitest from the package folder. Filter with a path: `npx vitest run test/binary`.
 
-The fast-check property tests are in `packages/seroval/test/properties` and `packages/plugins/tests/properties` and run with each suite. `FUZZ_RUNS=2000 pnpm fuzz` in either package runs them longer, and `FUZZ_SEED` and `FUZZ_PATH` replay a failure. Prefer extending a property to adding an example test for a type.
+The fast-check property tests are in `packages/seroval/test/properties`, `packages/plugins/tests/properties` and `packages/transport/test/properties` and run with each suite. `FUZZ_RUNS=2000 pnpm fuzz` in any of these packages runs them longer, and `FUZZ_SEED` and `FUZZ_PATH` replay a failure. Prefer extending a property to adding an example test for a type.
 
 ## Lint and format
 

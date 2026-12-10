@@ -339,6 +339,12 @@ importers:
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.6
+      '@vitest/coverage-v8':
+        specifier: ^5.0.5
+        version: 5.1.2(vitest@5.0.5)
+      fast-check:
+        specifier: ^4.10.2
+        version: 4.10.2
       seroval:
         specifier: workspace:*
         version: link:../seroval
