@@ -26,6 +26,8 @@ import {
   split,
 } from './support';
 
+// The `js` format is left out on purpose: its reader runs the messages with
+// `eval`, so it is only for input from a trusted writer and is not fuzzed.
 type Format = 'json' | 'binary';
 
 const formatArb = fc.constantFrom<Format>('json', 'binary');

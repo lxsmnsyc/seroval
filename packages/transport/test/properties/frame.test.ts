@@ -135,6 +135,30 @@ describe('frames', () => {
   });
 });
 
+describe('the size limit', () => {
+  // The size of the data of a frame, from its header.
+  function dataSize(message: Message): number {
+    const [header, data] = encodeFrame(message);
+    return header.length - 12 + data.length;
+  }
+
+  it('takes a frame of exactly the limit and refuses one byte more, as its header arrives', () => {
+    fc.assert(
+      fc.property(messageArb, cutsArb, (message, cuts) => {
+        const size = dataSize(message);
+        const bytes = encode([message]);
+        expect(decodeAll(split(bytes, cuts), size).error).toBeUndefined();
+        // The header alone is enough to refuse: `push` throws, not `end`.
+        const decoder = createFrameDecoder({ onMessage() {}, maxFrameSize: size - 1 });
+        expect(() => {
+          decoder.push(bytes.subarray(0, 12));
+        }).toThrow(SerovalTransportError);
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+});
+
 describe('frames in many chunks', () => {
   // The decoder drops consumed chunks in bulk once a frame has more than a
   // thousand of them. The 200,000 chunk timing check stays in `test/frame.test.ts`.
@@ -152,6 +176,28 @@ describe('frames in many chunks', () => {
         expect(sameMessage(result.messages[0], [0, key, data])).toBe(true);
       }),
       { ...FUZZ_PARAMETERS, numRuns: Math.max(10, Math.floor(FUZZ_PARAMETERS.numRuns! / 10)) },
+    );
+  });
+});
+
+describe('a malformed header', () => {
+  it('is refused as soon as its bytes arrive, when its fixed bytes are wrong', () => {
+    fc.assert(
+      fc.property(
+        messageArb,
+        fc.constantFrom(0, 1, 2, 11),
+        fc.integer({ min: 0, max: 255 }),
+        (message, index, byte) => {
+          const bytes = encode([message]).slice();
+          fc.pre(bytes[index] !== byte);
+          bytes[index] = byte;
+          const decoder = createFrameDecoder({ onMessage() {} });
+          expect(() => {
+            decoder.push(bytes);
+          }).toThrow(SerovalTransportError);
+        },
+      ),
+      FUZZ_PARAMETERS,
     );
   });
 });
@@ -250,14 +296,20 @@ describe('untrusted frames', () => {
       fc.property(
         keyArb,
         fc.uint8Array({ maxLength: 16 }),
-        fc.integer({ min: 0, max: 0xffffffff }),
-        (key, data, keySize) => {
+        fc.oneof(
+          fc.integer({ min: 0, max: 0xffffffff }),
+          // Sizes at the edge of the data: the key may not run one byte past it.
+          fc.integer({ min: -2, max: 2 }).map((delta) => ({ delta })),
+        ),
+        (key, data, size) => {
           const [head, body] = encodeFrame([0, key, data]);
           const frame = concat([head, body]);
+          const keyBytes = new TextEncoder().encode(key).length;
+          const keySize =
+            typeof size === 'number' ? size : Math.max(0, keyBytes + data.length + size.delta);
           // Overwrite the key size, which sits right after the tag.
           new DataView(frame.buffer).setUint32(13, keySize);
           const { error, messages } = decodeAll([frame]);
-          const keyBytes = new TextEncoder().encode(key).length;
           if (keySize === keyBytes) {
             expect(error).toBeUndefined();
           } else if (keySize > keyBytes + data.length) {

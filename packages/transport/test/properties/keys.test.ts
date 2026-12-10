@@ -11,6 +11,7 @@ import {
 import { createBinaryReader, createBinaryWriter } from '../../src/binary';
 import { createJSONReader, createJSONWriter } from '../../src';
 import { toCrossJSON } from 'seroval';
+import type { Reader } from '../../src';
 import { SerovalTransportError } from '../../src/message';
 import type { Message } from '../../src/message';
 import { settleAll, settleWithin, tick } from './support';
@@ -38,7 +39,7 @@ const planArb: fc.Arbitrary<Plan> = fc.record({
 const SKIP = Symbol('skipped');
 
 describe('many values on one reader and writer', () => {
-  it('settles every key, and frees every key once it is done', async () => {
+  it('settles every promise of every key, however the keys are cancelled and requested', async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.constantFrom('json', 'binary'),
@@ -355,9 +356,135 @@ const readerOpArb: fc.Arbitrary<ReaderOp> = fc.oneof(
   { weight: 1, arbitrary: fc.constant({ kind: 'end' as const }) },
 );
 
+interface ModelSlot {
+  // 0 waiting, 1 open, 2 settled
+  state: number;
+  got: boolean;
+  settled: boolean;
+}
+
+interface ReaderModel {
+  readonly size: number;
+  end: () => void;
+  request: (kind: 'get' | 'settled', key: string) => void;
+  cancel: (key: string) => void;
+  message: (kind: 'data' | 'done' | 'fail', key: string) => boolean;
+}
+
+/** What the reader should hold for each key, from the messages and the calls it got. */
+function createReaderModel(maxKeys: number): ReaderModel {
+  const slots = new Map<string, ModelSlot>();
+  const cancelled = new Set<string>();
+  let ended = false;
+
+  function release(key: string): void {
+    const slot = slots.get(key);
+    if (slot?.state === 2 && slot.got && slot.settled) {
+      slots.delete(key);
+    }
+  }
+
+  function countUnrequested(): number {
+    let count = 0;
+    for (const slot of slots.values()) {
+      if (!slot.got && !slot.settled) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  // The slot a message uses, or undefined when the reader refuses to open one.
+  function openSlot(key: string): ModelSlot | undefined {
+    const existing = slots.get(key);
+    if (existing) {
+      return existing;
+    }
+    if (countUnrequested() >= maxKeys) {
+      return undefined;
+    }
+    const slot = { state: 0, got: false, settled: false };
+    slots.set(key, slot);
+    return slot;
+  }
+
+  return {
+    get size(): number {
+      return slots.size + cancelled.size;
+    },
+    end(): void {
+      if (!ended) {
+        for (const slot of slots.values()) {
+          slot.state = 2;
+        }
+      }
+      ended = true;
+      cancelled.clear();
+    },
+    request(kind: 'get' | 'settled', key: string): void {
+      let slot = slots.get(key);
+      if (!slot) {
+        slot = { state: ended ? 2 : 0, got: false, settled: false };
+        slots.set(key, slot);
+      }
+      if (kind === 'get') {
+        slot.got = true;
+      } else {
+        slot.settled = true;
+      }
+      release(key);
+    },
+    cancel(key: string): void {
+      const slot = slots.get(key);
+      if (slot) {
+        slots.delete(key);
+        if (!ended && slot.state !== 2) {
+          cancelled.add(key);
+        }
+      }
+    },
+    // Applies a message of the writer, and says whether the reader refuses it.
+    message(kind: 'data' | 'done' | 'fail', key: string): boolean {
+      if (ended) {
+        return false;
+      }
+      if (cancelled.has(key)) {
+        if (kind !== 'data') {
+          cancelled.delete(key);
+        }
+        return false;
+      }
+      const slot = openSlot(key);
+      if (!slot) {
+        return true;
+      }
+      if (kind === 'data') {
+        if (slot.state === 2) {
+          return true;
+        }
+        slot.state = 1;
+        return false;
+      }
+      if (slot.state === 2 || (kind === 'done' && slot.state === 0)) {
+        return true;
+      }
+      slot.state = 2;
+      release(key);
+      return false;
+    },
+  };
+}
+
+function pushMessage(reader: Reader, message: unknown[]): unknown {
+  try {
+    reader.push(message);
+  } catch (thrown) {
+    return thrown;
+  }
+  return undefined;
+}
+
 describe('reader keys', () => {
-  // The model of what the reader holds for each key, from the messages the
-  // writer sent and the calls of the app.
   it('follows the messages and calls it gets, as the model does', async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -365,119 +492,37 @@ describe('reader keys', () => {
         fc.integer({ min: 1, max: 3 }),
         async (ops, maxKeys) => {
           const reader = createJSONReader({ maxKeys });
+          const model = createReaderModel(maxKeys);
           const node = toCrossJSON(1);
-          // state: 0 waiting, 1 open, 2 settled
-          const slots = new Map<string, { state: number; got: boolean; settled: boolean }>();
-          const cancelled = new Set<string>();
-          let ended = false;
           const promises: Promise<unknown>[] = [];
-          const unrequested = (): number => {
-            let count = 0;
-            for (const slot of slots.values()) {
-              if (!slot.got && !slot.settled) {
-                count++;
-              }
-            }
-            return count;
-          };
-          const release = (key: string): void => {
-            const slot = slots.get(key);
-            if (slot?.state === 2 && slot.got && slot.settled) {
-              slots.delete(key);
-            }
-          };
           for (const op of ops) {
             if (op.kind === 'end') {
               reader.end();
-              if (!ended) {
-                for (const slot of slots.values()) {
-                  slot.state = 2;
-                }
-              }
-              ended = true;
-              cancelled.clear();
-              continue;
-            }
-            const key = op.key;
-            if (op.kind === 'get' || op.kind === 'settled') {
-              promises.push(
-                (op.kind === 'get' ? reader.get(key) : reader.settled(key)).catch(() => {}),
-              );
-              let slot = slots.get(key);
-              if (!slot) {
-                slot = { state: ended ? 2 : 0, got: false, settled: false };
-                slots.set(key, slot);
-              }
-              if (op.kind === 'get') {
-                slot.got = true;
-              } else {
-                slot.settled = true;
-              }
-              release(key);
+              model.end();
+            } else if (op.kind === 'get' || op.kind === 'settled') {
+              const promise = op.kind === 'get' ? reader.get(op.key) : reader.settled(op.key);
+              promises.push(promise.catch(() => {}));
+              model.request(op.kind, op.key);
             } else if (op.kind === 'cancel') {
-              reader.cancel(key);
-              const slot = slots.get(key);
-              if (slot) {
-                slots.delete(key);
-                if (!ended && slot.state !== 2) {
-                  cancelled.add(key);
-                }
-              }
+              reader.cancel(op.key);
+              model.cancel(op.key);
             } else {
-              // A message of the writer.
               const message =
-                op.kind === 'data' ? [0, key, node] : [op.kind === 'done' ? 1 : 2, key];
-              let expectThrow = false;
-              if (!ended) {
-                if (cancelled.has(key)) {
-                  if (op.kind !== 'data') {
-                    cancelled.delete(key);
-                  }
-                } else {
-                  let slot = slots.get(key);
-                  if (!slot) {
-                    if (unrequested() >= maxKeys) {
-                      expectThrow = true;
-                    } else {
-                      slot = { state: 0, got: false, settled: false };
-                      slots.set(key, slot);
-                    }
-                  }
-                  if (slot) {
-                    if (op.kind === 'data') {
-                      if (slot.state === 2) {
-                        expectThrow = true;
-                      } else {
-                        slot.state = 1;
-                      }
-                    } else if (slot.state === 2 || (op.kind === 'done' && slot.state === 0)) {
-                      expectThrow = true;
-                    } else {
-                      slot.state = 2;
-                      release(key);
-                    }
-                  }
-                }
-              }
-              let error: unknown;
-              try {
-                reader.push(message);
-              } catch (thrown) {
-                error = thrown;
-              }
+                op.kind === 'data' ? [0, op.key, node] : [op.kind === 'done' ? 1 : 2, op.key];
+              const expectThrow = model.message(op.kind, op.key);
+              const error = pushMessage(reader, message);
               if (expectThrow !== (error !== undefined)) {
                 throw new Error(
-                  `push of ${JSON.stringify(message)} ${expectThrow ? 'did not throw' : `threw ${String(error)}`}`,
+                  `push of ${JSON.stringify(message)} ${expectThrow ? 'did not throw' : 'threw'}`,
+                  { cause: error },
                 );
               }
               if (error !== undefined && !(error instanceof SerovalTransportError)) {
                 throw new Error('push threw', { cause: error });
               }
             }
-            if (reader.size !== slots.size + cancelled.size) {
-              throw new Error(
-                `the reader holds ${reader.size} keys instead of ${slots.size + cancelled.size}`,
-              );
+            if (reader.size !== model.size) {
+              throw new Error(`the reader holds ${reader.size} keys instead of ${model.size}`);
             }
           }
           reader.end();
