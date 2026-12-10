@@ -134,7 +134,7 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
       for (;;) {
         for (y = 0; y < size; y++) {
           if (list[y].l) {
-            c = internal.fire(list[y].l, mode, value);
+            c = internal.fire(list[y].l!, mode, value);
             // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- `??=` is not allowed in serialized output.
             if (!err) {
               err = c;

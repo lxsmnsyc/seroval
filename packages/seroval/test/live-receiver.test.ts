@@ -1,6 +1,7 @@
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { assert, describe, expect, it } from 'vitest';
+import { SerovalNodeType } from '../src/core/constants';
 import {
   type SerovalNode,
   type Stream,
@@ -126,13 +127,15 @@ describe('live receiver on the wire', () => {
     await producer.write(1);
     await producer.close(2);
     await done;
-    expect(nodes[0].l).toBe(1);
+    const first = nodes[0];
+    assert(first.t === SerovalNodeType.StreamConstructor);
+    expect(first.l).toBe(1);
 
-    const live = fromCrossJSON<Stream<number>>(nodes[0], { refs: new Map() });
+    const live = fromCrossJSON<Stream<number>>(first, { refs: new Map() });
     listen(live, []);
     expect(() => listen(live, [])).toThrow();
 
-    const unmarked = { ...nodes[0], l: undefined };
+    const unmarked = { ...first, l: undefined };
     const replay = fromCrossJSON<Stream<number>>(unmarked, {
       refs: new Map(),
     });
@@ -140,7 +143,7 @@ describe('live receiver on the wire', () => {
     expect(() => listen(replay, [])).not.toThrow();
 
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the marker is malformed on purpose.
-    const malformed = { ...nodes[0], l: 2 as 1 };
+    const malformed = { ...first, l: 2 as 1 };
     const fallback = fromCrossJSON<Stream<number>>(malformed, {
       refs: new Map(),
     });

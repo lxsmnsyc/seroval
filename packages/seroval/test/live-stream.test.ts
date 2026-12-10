@@ -205,7 +205,7 @@ describe('live stream serialization', () => {
   it('calls the root callback synchronously and returns before it settles', () => {
     const { stream } = createLiveStream<number>();
     const onSerialize = vi.fn(
-      async () =>
+      async (_data: string, _initial: boolean) =>
         new Promise<void>(() => {
           // never settles
         }),

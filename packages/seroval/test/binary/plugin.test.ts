@@ -24,27 +24,27 @@ interface VectorData {
   y: number;
 }
 
-const VectorPlugin = createPlugin<Vector, SerovalNode, VectorData>({
+const VectorPlugin = createPlugin<Vector, { s: SerovalNode }, VectorData>({
   tag: 'Vector',
   test(value) {
     return value instanceof Vector;
   },
   parse: {
     sync(value, ctx) {
-      return ctx.parse([value.x, value.y]);
+      return { s: ctx.parse([value.x, value.y]) };
     },
     async async(value, ctx) {
-      return await ctx.parse([value.x, value.y]);
+      return { s: await ctx.parse([value.x, value.y]) };
     },
     stream(value, ctx) {
-      return ctx.parse([value.x, value.y]);
+      return { s: ctx.parse([value.x, value.y]) };
     },
   },
   serialize(node, ctx) {
-    return `new Vector(${ctx.serialize(node)})`;
+    return `new Vector(${ctx.serialize(node.s)})`;
   },
   deserialize(node, ctx) {
-    const [x, y] = ctx.deserialize(node) as [number, number];
+    const [x, y] = ctx.deserialize(node.s) as [number, number];
     return new Vector(x, y);
   },
   binary: {
@@ -89,7 +89,7 @@ describe('binary Plugin', () => {
   });
 
   it('supports asynchronous plugin deserialization', async () => {
-    const AsyncVectorPlugin = createPlugin<Vector, SerovalNode, VectorData>({
+    const AsyncVectorPlugin = createPlugin<Vector, { s: SerovalNode }, VectorData>({
       ...VectorPlugin,
       binary: {
         serialize: VectorPlugin.binary.serialize,
@@ -111,7 +111,7 @@ describe('binary Plugin', () => {
     // A plugin whose value only exists after a Promise node settles is the
     // sharpest test of "the root is handed over complete": every container in
     // between has to wait, at any depth and whatever its kind.
-    const SlowVectorPlugin = createPlugin<Vector, SerovalNode, VectorData>({
+    const SlowVectorPlugin = createPlugin<Vector, { s: SerovalNode }, VectorData>({
       ...VectorPlugin,
       binary: {
         serialize(value) {
@@ -216,11 +216,11 @@ describe('binary Plugin', () => {
       class Envelope {
         constructor(public inner: Vector) {}
       }
-      const OuterPlugin = createPlugin<Envelope, SerovalNode, { inner: Vector }>({
+      const OuterPlugin = createPlugin<Envelope, { s: SerovalNode }, { inner: Vector }>({
         tag: 'Outer',
         test: (value) => value instanceof Envelope,
-        parse: { sync: (value, ctx) => ctx.parse(value.inner) },
-        serialize: (node, ctx) => ctx.serialize(node),
+        parse: { sync: (value, ctx) => ({ s: ctx.parse(value.inner) }) },
+        serialize: (node, ctx) => ctx.serialize(node.s),
         deserialize: () => new Envelope(new Vector(0, 0)),
         binary: {
           serialize: (value) => ({ inner: value.inner }),
@@ -245,11 +245,11 @@ describe('binary Plugin', () => {
       class Node {
         marker = 'node';
       }
-      const SelfPlugin = createPlugin<Node, SerovalNode, { self: Node }>({
+      const SelfPlugin = createPlugin<Node, { s: SerovalNode }, { self: Node }>({
         tag: 'Self',
         test: (value) => value instanceof Node,
-        parse: { sync: (value, ctx) => ctx.parse(value.marker) },
-        serialize: (node, ctx) => ctx.serialize(node),
+        parse: { sync: (value, ctx) => ({ s: ctx.parse(value.marker) }) },
+        serialize: (node, ctx) => ctx.serialize(node.s),
         deserialize: () => new Node(),
         binary: {
           serialize: (value) => ({ self: value }),
@@ -280,7 +280,7 @@ describe('binary Plugin', () => {
 
   it('runs cleanups once serialization is done', async () => {
     const cleanup = vi.fn();
-    const CleanupPlugin = createPlugin<Vector, SerovalNode, VectorData>({
+    const CleanupPlugin = createPlugin<Vector, { s: SerovalNode }, VectorData>({
       ...VectorPlugin,
       binary: {
         serialize(value, ctx) {

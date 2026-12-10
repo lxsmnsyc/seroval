@@ -146,7 +146,7 @@ const ASYNC_VALUES: [string, () => unknown][] = [
   [
     'async iterables',
     () => ({
-      async *[Symbol.asyncIterator](): AsyncGenerator<number> {
+      async *[Symbol.asyncIterator](): AsyncGenerator<number | { a: number }> {
         await Promise.resolve();
         yield 1;
         yield { a: 2 };

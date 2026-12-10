@@ -16,27 +16,27 @@ import {
 } from '../src';
 import { evaluateCross, streamCross, streamCrossJSON } from './utils/cross';
 
-const BufferPlugin = createPlugin<Buffer, SerovalNode>({
+const BufferPlugin = createPlugin<Buffer, { s: SerovalNode }>({
   tag: 'Buffer',
   test(value) {
     return value instanceof Buffer;
   },
   parse: {
     sync(value, ctx) {
-      return ctx.parse(value.toString('base64'));
+      return { s: ctx.parse(value.toString('base64')) };
     },
     async async(value, ctx) {
-      return await ctx.parse(value.toString('base64'));
+      return { s: await ctx.parse(value.toString('base64')) };
     },
     stream(value, ctx) {
-      return ctx.parse(value.toString('base64'));
+      return { s: ctx.parse(value.toString('base64')) };
     },
   },
   serialize(node, ctx) {
-    return `Buffer.from(${ctx.serialize(node)}, "base64")`;
+    return `Buffer.from(${ctx.serialize(node.s)}, "base64")`;
   },
   deserialize(node, ctx) {
-    return Buffer.from(ctx.deserialize(node), 'base64');
+    return Buffer.from(ctx.deserialize<string>(node.s), 'base64');
   },
 });
 

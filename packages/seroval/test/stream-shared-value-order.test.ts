@@ -393,17 +393,28 @@ class Wrap {
   constructor(public readonly v: unknown) {}
 }
 
+// The payload type is an object of nodes, but this plugin returns a node as the payload.
+function toPayload(node: SerovalNode): PluginInfo {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A node is the payload on purpose.
+  return node as unknown as PluginInfo;
+}
+
+function fromPayload(info: PluginInfo): SerovalNode {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- toPayload put a node in it.
+  return info as unknown as SerovalNode;
+}
+
 // Its payload is the node the parse context returned.
-const WrapPlugin = createPlugin<Wrap, SerovalNode>({
+const WrapPlugin = createPlugin<Wrap, PluginInfo>({
   tag: 'Wrap',
   test: (value) => value instanceof Wrap,
   parse: {
     async async(value, ctx) {
-      return await ctx.parse(value.v);
+      return toPayload(await ctx.parse(value.v));
     },
   },
-  serialize: (node, ctx) => '{v:' + ctx.serialize(node) + '}',
-  deserialize: (node, ctx) => ({ v: ctx.deserialize(node) }),
+  serialize: (node, ctx) => '{v:' + ctx.serialize(fromPayload(node)) + '}',
+  deserialize: (node, ctx) => ({ v: ctx.deserialize(fromPayload(node)) }),
 });
 
 describe('a plugin payload', () => {
