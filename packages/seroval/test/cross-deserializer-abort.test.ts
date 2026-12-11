@@ -304,24 +304,25 @@ describe('createCrossDeserializer', () => {
     class Lazy {
       constructor(public id: number) {}
     }
-    const LazyPlugin = createPlugin<Lazy, SerovalNode>({
+    const LazyPlugin = createPlugin<Lazy, { s: SerovalNode }>({
       tag: 'Lazy',
       test(value) {
         return value instanceof Lazy;
       },
       parse: {
         stream(value, ctx) {
-          return ctx.parse(value.id);
+          return { s: ctx.parse(value.id) };
         },
       },
       serialize(node, ctx) {
-        return ctx.serialize(node);
+        return ctx.serialize(node.s);
       },
-      async deserialize(node, ctx) {
-        ctx.deserialize(node);
+      deserialize(node, ctx) {
+        ctx.deserialize(node.s);
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the plugin returns a promise on purpose.
         return new Promise(() => {
           // settled by the plugin owner, not by seroval
-        });
+        }) as unknown as Lazy;
       },
     });
     const records = await collect(new Lazy(1), { plugins: [LazyPlugin] });

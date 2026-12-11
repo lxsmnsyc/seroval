@@ -497,7 +497,7 @@ describe('cross reference maps', () => {
   it('rejects a second payload that reuses ids in a shared refs map', () => {
     // Sharing one refs map across unrelated sources would let a payload hand
     // out another payload's objects. Colliding ids are refused instead.
-    const refs = new Map<string, unknown>();
+    const refs = new Map<number, unknown>();
     const shared = { secret: 'value' };
     fromCrossJSON<{ shared: object }>(toCrossJSON({ shared }), { refs });
     expect(() => fromCrossJSON<{ shared: object }>(toCrossJSON({ shared }), { refs })).toThrow();

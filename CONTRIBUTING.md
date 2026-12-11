@@ -44,6 +44,17 @@ npx vitest run
 
 Rebuild `seroval` after changing it, or the plugins tests will run against the old build.
 
+## Type check
+
+CI type checks every package, tests included, with `tsc --noEmit`. Build first, because each package reads the built `dist` of the ones it depends on:
+
+```bash
+pnpm recursive run build
+pnpm recursive run typecheck
+```
+
+To check one package, run `pnpm typecheck` in its folder.
+
 ## Property tests
 
 `packages/seroval/test/properties` holds property-based tests written with [fast-check](https://fast-check.dev). They run with the rest of `npx vitest run` at 200 runs per property, and in CI. Most of the type-by-type example tests were replaced by them, so a new type or mode gets a generator there before it gets an example test.
