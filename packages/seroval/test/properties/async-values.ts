@@ -14,8 +14,11 @@ export type AsyncSpec =
   | { kind: 'stream'; items: Item[]; ok: boolean; end: Item; delay: number }
   | { kind: 'iterable'; items: Item[]; delay: number };
 
-/** A value inside a spec: plain data, or another spec. */
-export type Item = { spec: AsyncSpec } | { value: unknown };
+/**
+ * A value inside a spec: plain data, another spec, or the root object, so a
+ * promise or a stream can hand back the object that holds it.
+ */
+export type Item = { spec: AsyncSpec } | { value: unknown } | { root: true };
 
 /** The root: an object whose fields are specs or plain data. Fields may share a spec. */
 export interface AsyncRoot {
@@ -60,6 +63,9 @@ export function createAsyncValues({
 
   /** Checks if native code would adopt the item, as `resolve` and `yield` do. */
   function isAdopted(entry: Item): boolean {
+    if ('root' in entry) {
+      return false;
+    }
     return 'spec' in entry ? entry.spec.kind === 'promise' : isAdoptedValue(entry.value);
   }
 
@@ -68,6 +74,7 @@ export function createAsyncValues({
       { depthSize: 'small', withCrossShrink: true },
       valueArb.map((value) => ({ value })),
       tie('spec').map((spec) => ({ spec })),
+      fc.constant({ root: true as const }),
     ),
     spec: fc.oneof(
       // A promise never holds another promise: `resolve` adopts it, and
@@ -137,13 +144,22 @@ export function createAsyncValues({
     }
   }
 
-  function buildItem(entry: Item, built: Map<AsyncSpec, unknown>): unknown {
+  interface Built {
+    specs: Map<AsyncSpec, unknown>;
+    // The root object, which may not have all its fields yet.
+    root: Record<string, unknown>;
+  }
+
+  function buildItem(entry: Item, built: Built): unknown {
+    if ('root' in entry) {
+      return built.root;
+    }
     return 'spec' in entry ? buildSpec(entry.spec, built) : entry.value;
   }
 
   function buildStream(
     spec: Extract<AsyncSpec, { kind: 'stream' }>,
-    built: Map<AsyncSpec, unknown>,
+    built: Built,
   ): StreamLike<unknown> {
     const stream = createStream<unknown>();
     function emit(): void {
@@ -165,8 +181,8 @@ export function createAsyncValues({
     return stream;
   }
 
-  function buildSpec(spec: AsyncSpec, built: Map<AsyncSpec, unknown>): unknown {
-    const existing = built.get(spec);
+  function buildSpec(spec: AsyncSpec, built: Built): unknown {
+    const existing = built.specs.get(spec);
     if (existing !== undefined) {
       return existing;
     }
@@ -197,14 +213,14 @@ export function createAsyncValues({
         };
         break;
     }
-    built.set(spec, value);
+    built.specs.set(spec, value);
     return value;
   }
 
   /** Creates the value a spec describes, with fresh promises, streams and iterators. */
   function buildAsyncValue(root: AsyncRoot): Record<string, unknown> {
-    const built = new Map<AsyncSpec, unknown>();
     const result: Record<string, unknown> = {};
+    const built: Built = { specs: new Map(), root: result };
     for (const [key, entry] of root.fields) {
       result[key] = typeof entry === 'number' ? buildSpec(root.specs[entry], built) : entry.value;
     }
@@ -256,7 +272,12 @@ export function createAsyncValues({
     // A decoded value for each spec, so a shared spec decodes to one value.
     private readonly decoded = new Map<AsyncSpec, unknown>();
 
+    constructor(private readonly root: unknown) {}
+
     async checkItem(actual: unknown, entry: Item, path: string): Promise<string | undefined> {
+      if ('root' in entry) {
+        return actual === this.root ? undefined : `${path}: a copy instead of the root`;
+      }
       if ('value' in entry) {
         return findDifference(actual, entry.value);
       }
@@ -357,7 +378,7 @@ export function createAsyncValues({
     if (keys.join('\0') !== expectedKeys.join('\0')) {
       return `$: keys ${JSON.stringify(keys)} instead of ${JSON.stringify(expectedKeys)}`;
     }
-    const checker = new Checker();
+    const checker = new Checker(actual);
     for (const [key, entry] of root.fields) {
       const value = (actual as Record<string, unknown>)[key];
       const difference =
