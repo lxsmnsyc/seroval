@@ -18,16 +18,27 @@ import {
   fromCrossJSON,
   fromJSON,
   toCrossJSON,
+  toCrossJSONAsync,
   toCrossJSONStream,
   toJSON,
+  toJSONAsync,
 } from '../../src';
 import { FUZZ_PARAMETERS } from './arbitraries';
 import { SerovalNodeType } from '../../src/core/constants';
 import { createArrayNode, createIndexedValueNode } from '../../src/core/base-primitives';
-import { mutate, mutationsArb } from './mutations';
+import { mutate, mutationArb, mutationsArb } from './mutations';
 import { settleWithin } from './helpers';
+import type { AsyncRoot } from './async-values';
+import { createSettlementForgeryArb, forgeSettlement } from './forgeries';
 import { isExpectedError, snapshotPrototypes } from './safety';
-import { REFERENCES, asyncRootArb, buildAsyncValue, valueArb } from './source';
+import {
+  REFERENCES,
+  REFERENCE_IDS,
+  asyncRootArb,
+  buildAsyncValue,
+  countReferenceCalls,
+  valueArb,
+} from './source';
 
 // `fromJSON` and `fromCrossJSON` must withstand untrusted input. See
 // `safety.ts` for what that means.
@@ -45,7 +56,7 @@ const EXPECTED_ERRORS = [
   SerovalUnsupportedTypeError,
 ];
 
-function expectSafeDecode(decode: () => unknown): void {
+function decodeSafely(decode: () => unknown): void {
   const before = snapshotPrototypes();
   try {
     decode();
@@ -57,34 +68,133 @@ function expectSafeDecode(decode: () => unknown): void {
   expect(snapshotPrototypes()).toEqual(before);
 }
 
+// A decoder settles promises, and so runs `then` methods, on later
+// microtasks. The registered function is checked after those have run.
+async function expectNoReferenceCall(callsBefore: number): Promise<void> {
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+  expect(countReferenceCalls(), 'decoding called a registered function').toBe(callsBefore);
+}
+
+async function expectSafeDecode(decode: () => unknown): Promise<void> {
+  const calls = countReferenceCalls();
+  decodeSafely(decode);
+  await expectNoReferenceCall(calls);
+}
+
+function findFunctionReferenceIds(): string[] {
+  const ids: string[] = [];
+  for (const [value, id] of REFERENCE_IDS) {
+    if (typeof value === 'function') {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+const settlementForgeryArb = createSettlementForgeryArb(findFunctionReferenceIds());
+
 describe('untrusted JSON', () => {
-  it('fromJSON', () => {
-    fc.assert(
-      fc.property(valueArb, mutationsArb, (value, mutations) => {
+  it('fromJSON', async () => {
+    await fc.assert(
+      fc.asyncProperty(valueArb, mutationsArb, async (value, mutations) => {
         const json = JSON.parse(JSON.stringify(toJSON(value))) as SerovalJSON;
         mutate(json, mutations);
-        expectSafeDecode(() => fromJSON(json));
+        await expectSafeDecode(() => fromJSON(json));
       }),
       FUZZ_PARAMETERS,
     );
   });
 
-  it('fromCrossJSON', () => {
-    fc.assert(
-      fc.property(valueArb, mutationsArb, (value, mutations) => {
+  it('fromCrossJSON', async () => {
+    await fc.assert(
+      fc.asyncProperty(valueArb, mutationsArb, async (value, mutations) => {
         const node = JSON.parse(JSON.stringify(toCrossJSON(value))) as SerovalNode;
         mutate(node, mutations);
-        expectSafeDecode(() => fromCrossJSON(node, { refs: new Map() }));
+        await expectSafeDecode(() => fromCrossJSON(node, { refs: new Map() }));
       }),
       FUZZ_PARAMETERS,
     );
   });
 
-  it('fromJSON with arbitrary JSON', () => {
-    fc.assert(
-      fc.property(fc.jsonValue(), (json) => {
-        expectSafeDecode(() => fromJSON(json as unknown as SerovalJSON));
+  it('fromJSON with arbitrary JSON', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.jsonValue(), async (json) => {
+        await expectSafeDecode(() => fromJSON(json as unknown as SerovalJSON));
       }),
+      FUZZ_PARAMETERS,
+    );
+  });
+});
+
+// The sync serializers refuse promises, so these payloads come from the async
+// ones and hold promise nodes.
+async function serializeAsyncJSON(root: AsyncRoot): Promise<SerovalJSON> {
+  const json = await settleWithin(toJSONAsync(buildAsyncValue(root)), 'toJSONAsync');
+  return JSON.parse(JSON.stringify(json)) as SerovalJSON;
+}
+
+async function serializeAsyncCrossJSON(root: AsyncRoot): Promise<SerovalNode> {
+  const node = await settleWithin(toCrossJSONAsync(buildAsyncValue(root)), 'toCrossJSONAsync');
+  return JSON.parse(JSON.stringify(node)) as SerovalNode;
+}
+
+const extraMutationsArb = fc.array(mutationArb, { maxLength: 2 });
+
+describe('untrusted async JSON', () => {
+  it('fromJSON with mutated promise nodes', async () => {
+    await fc.assert(
+      fc.asyncProperty(asyncRootArb, mutationsArb, async (root, mutations) => {
+        const json = await serializeAsyncJSON(root);
+        mutate(json, mutations);
+        await expectSafeDecode(() => fromJSON(json));
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+
+  it('fromCrossJSON with mutated promise nodes', async () => {
+    await fc.assert(
+      fc.asyncProperty(asyncRootArb, mutationsArb, async (root, mutations) => {
+        const node = await serializeAsyncCrossJSON(root);
+        mutate(node, mutations);
+        await expectSafeDecode(() => fromCrossJSON(node, { refs: new Map() }));
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+
+  it('fromJSON settles no promise with an object that a later key makes a thenable', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        asyncRootArb,
+        settlementForgeryArb,
+        extraMutationsArb,
+        async (root, forgery, mutations) => {
+          const json = await serializeAsyncJSON(root);
+          fc.pre(forgeSettlement(json.t, forgery, json.m));
+          mutate(json, mutations);
+          await expectSafeDecode(() => fromJSON(json));
+        },
+      ),
+      FUZZ_PARAMETERS,
+    );
+  });
+
+  it('fromCrossJSON settles no promise with an object that a later key makes a thenable', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        asyncRootArb,
+        settlementForgeryArb,
+        extraMutationsArb,
+        async (root, forgery, mutations) => {
+          const node = await serializeAsyncCrossJSON(root);
+          fc.pre(forgeSettlement(node, forgery));
+          mutate(node, mutations);
+          await expectSafeDecode(() => fromCrossJSON(node, { refs: new Map() }));
+        },
+      ),
       FUZZ_PARAMETERS,
     );
   });
@@ -110,12 +220,14 @@ async function collectStreamNodes(value: unknown): Promise<SerovalNode[]> {
 
 // Decodes the nodes in order. The promises that come out may reject, as the
 // payload says they do, so they are marked handled.
-function decodeStreamNodes(nodes: SerovalNode[]): void {
+async function decodeStreamNodes(nodes: SerovalNode[]): Promise<void> {
   const refs = new Map<number, unknown>();
+  const calls = countReferenceCalls();
   try {
     for (const node of nodes) {
-      expectSafeDecode(() => fromCrossJSON(node, { refs }));
+      decodeSafely(() => fromCrossJSON(node, { refs }));
     }
+    await expectNoReferenceCall(calls);
   } finally {
     for (const value of refs.values()) {
       if (value instanceof Promise) {
@@ -131,7 +243,7 @@ describe('untrusted JSON streams', () => {
       fc.asyncProperty(asyncRootArb, mutationsArb, async (root, mutations) => {
         const nodes = await collectStreamNodes(buildAsyncValue(root));
         mutate(nodes, mutations);
-        decodeStreamNodes(nodes);
+        await decodeStreamNodes(nodes);
       }),
       FUZZ_PARAMETERS,
     );
@@ -143,7 +255,7 @@ describe('untrusted JSON streams', () => {
         const nodes = await collectStreamNodes(buildAsyncValue(root));
         // Dropping nodes leaves events that name a stream or promise that was never declared.
         nodes.splice(skip % nodes.length, 1 + (skip % 2));
-        decodeStreamNodes(nodes);
+        await decodeStreamNodes(nodes);
       }),
       FUZZ_PARAMETERS,
     );
