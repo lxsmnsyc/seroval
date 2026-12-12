@@ -71,6 +71,7 @@ const enum AssignmentType {
   Set = 2,
   Delete = 3,
   Define = 4,
+  Call = 5,
 }
 
 interface IndexAssignment {
@@ -111,13 +112,22 @@ interface DefineAssignment {
   v: undefined;
 }
 
+// Calls a stream method once the value it passes is built. `k` is the method.
+interface CallAssignment {
+  t: AssignmentType.Call;
+  s: string;
+  k: string;
+  v: string;
+}
+
 // Array of assignments to be done (used for recursion)
 type Assignment =
   | IndexAssignment
   | AddAssignment
   | SetAssignment
   | DeleteAssignment
-  | DefineAssignment;
+  | DefineAssignment
+  | CallAssignment;
 
 const enum KeyKind {
   // Needs a quoted string: `"a-b":` and `["a-b"]`
@@ -144,6 +154,8 @@ function getAssignmentExpression(assignment: Assignment): string {
       return assignment.s + '.add(' + assignment.v + ')';
     case AssignmentType.Delete:
       return assignment.s + '.delete(' + assignment.k + ')';
+    case AssignmentType.Call:
+      return assignment.s + '.' + assignment.k + '(' + assignment.v + ')';
     case AssignmentType.Define:
       return (
         'Object.defineProperty(' +
@@ -1320,15 +1332,87 @@ function serializeStreamConstructor(
     node.i,
     getConstructor(ctx, node.f) + (node.l === 1 ? '(1)' : '()'),
   );
-  const len = node.a.length;
-  if (len) {
-    let values = serialize(ctx, node.a[0]);
-    for (let i = 1; i < len; i++) {
-      values += ',' + serialize(ctx, node.a[i]);
+  const items = node.a;
+  let values = '';
+  // A call that passes a value still being built, such as the object that
+  // holds the stream, runs once that value is done. Every later call waits
+  // too, so the stream gets its items in order.
+  let deferred = false;
+  for (const item of items) {
+    const call = isStreamCallNode(item) ? item : NIL;
+    if (call && !deferred && isIndexedValueInStack(ctx.base, call.f)) {
+      deferred = true;
+      markSerializerRef(ctx.base, node.i);
     }
+    const inline = call && deferred ? deferStreamCall(ctx, call) : serialize(ctx, item);
+    if (inline) {
+      values += (values ? ',' : '') + inline;
+    }
+  }
+  if (values) {
     return '(' + result + ',' + values + ',' + getRefParam(ctx, node.i) + ')';
   }
   return result;
+}
+
+type SerovalStreamCallNode =
+  | SerovalStreamNextNode
+  | SerovalStreamThrowNode
+  | SerovalStreamReturnNode;
+
+function isStreamCallNode(node: SerovalNode): node is SerovalStreamCallNode {
+  return (
+    node.t === SerovalNodeType.StreamNext ||
+    node.t === SerovalNodeType.StreamThrow ||
+    node.t === SerovalNodeType.StreamReturn
+  );
+}
+
+function getStreamMethod(node: SerovalStreamCallNode): string {
+  switch (node.t) {
+    case SerovalNodeType.StreamThrow:
+      return 'throw';
+    case SerovalNodeType.StreamReturn:
+      return 'return';
+    default:
+      return 'next';
+  }
+}
+
+// Queues a stream call to run after the values being built are done. Returns
+// what must still run in place, or an empty string.
+function deferStreamCall(ctx: SerializerContext, node: SerovalStreamCallNode): string {
+  const base = ctx.base;
+  const value = node.f;
+  const call: CallAssignment = {
+    t: AssignmentType.Call,
+    s: getRefParam(ctx, node.i),
+    k: getStreamMethod(node),
+    v: '',
+  };
+  if (value.t === SerovalNodeType.IndexedValue && base.stack.includes(value.i)) {
+    call.v = getRefParam(ctx, value.i);
+    base.assignments.push(call);
+    return '';
+  }
+  // A value that other places read is created in place, because they may
+  // run before the call does. The call passes its reference.
+  const id = value.i;
+  if (id != null && isSharedCreation(base, value)) {
+    markSerializerRef(base, id);
+    const created = serialize(ctx, value);
+    call.v = getRefParam(ctx, id);
+    base.assignments.push(call);
+    return created;
+  }
+  // Queue the call before its value is serialized: the value can queue
+  // assignments of its own, and those must run after the call creates it.
+  base.assignments.push(call);
+  const parent = base.stack;
+  base.stack = [];
+  call.v = serialize(ctx, value);
+  base.stack = parent;
+  return '';
 }
 
 function serializeStreamCall(
