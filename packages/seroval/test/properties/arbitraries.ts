@@ -427,6 +427,8 @@ export interface ArbitrariesOptions {
 export interface Arbitraries {
   REFERENCE_IDS: ReadonlyMap<unknown, string>;
   REFERENCES: ReadonlySet<unknown>;
+  /** How many times a decoder has called the registered function so far. */
+  countReferenceCalls: () => number;
   valueArb: fc.Arbitrary<unknown>;
   createValueArbWith: (extraLeaves: fc.Arbitrary<unknown>) => fc.Arbitrary<unknown>;
   registerLeaf: <T extends object>(value: T) => T;
@@ -438,13 +440,24 @@ export interface Arbitraries {
  * decodes them: the sources in `packages/seroval`, the built package elsewhere.
  */
 export function createArbitraries({ createReference }: ArbitrariesOptions): Arbitraries {
+  // A decoder must never call a registered function. The function counts its
+  // calls so the untrusted-input tests can check that.
+  let referenceCalls = 0;
+  function callReference(): string {
+    referenceCalls++;
+    return 'reference';
+  }
+  function countReferenceCalls(): number {
+    return referenceCalls;
+  }
+
   /**
    * Values registered with `createReference`. Every mode must hand back the
    * registered value itself, not a copy.
    */
   const REFERENCE_IDS: ReadonlyMap<unknown, string> = new Map(
     [
-      ['properties:function', () => 'reference'],
+      ['properties:function', callReference],
       ['properties:object', { value: 'reference' }],
       ['', { value: 'empty id' }],
       ['quote"\\\n</script>', { value: 'tricky id' }],
@@ -710,5 +723,12 @@ export function createArbitraries({ createReference }: ArbitrariesOptions): Arbi
     );
   }
 
-  return { REFERENCE_IDS, REFERENCES, valueArb, createValueArbWith, registerLeaf };
+  return {
+    REFERENCE_IDS,
+    REFERENCES,
+    countReferenceCalls,
+    valueArb,
+    createValueArbWith,
+    registerLeaf,
+  };
 }

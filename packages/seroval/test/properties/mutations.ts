@@ -42,7 +42,7 @@ export interface Mutation {
     | { kind: 'delete' };
 }
 
-const mutationArb: fc.Arbitrary<Mutation> = fc.record({
+export const mutationArb: fc.Arbitrary<Mutation> = fc.record({
   target: fc.nat(),
   field: fc.oneof(
     { weight: 4, arbitrary: fc.constantFrom(...NODE_FIELDS) },

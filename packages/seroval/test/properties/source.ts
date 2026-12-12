@@ -5,6 +5,7 @@ import { createGenerators } from './generators';
 export const {
   REFERENCE_IDS,
   REFERENCES,
+  countReferenceCalls,
   valueArb,
   createValueArbWith,
   registerLeaf,
