@@ -18,6 +18,11 @@ export interface SettlementForgery {
   owner: number;
   key: string;
   reference: string;
+  // Turns a promise node into a resolver, settled by a node later in the
+  // owner's record.
+  resolver: boolean;
+  // Containers put around the promise, inside the owner.
+  wrappers: ('array' | 'object')[];
 }
 
 export function createSettlementForgeryArb(
@@ -28,6 +33,8 @@ export function createSettlementForgeryArb(
     owner: fc.nat(),
     key: fc.oneof({ weight: 3, arbitrary: fc.constant('then') }, fc.string({ maxLength: 3 })),
     reference: fc.constantFrom(...referenceIds),
+    resolver: fc.boolean(),
+    wrappers: fc.array(fc.constantFrom('array' as const, 'object' as const), { maxLength: 2 }),
   });
 }
 
@@ -108,22 +115,50 @@ export function forgeSettlement(
   const { node, owners } = found[forgery.promise % found.length];
   const owner = owners[forgery.owner % owners.length];
   const ownerId = owner.i as number;
+  const record = owner.p as { k: unknown[]; v: unknown[] };
+  let nextId = findLargestId(tree, new Set()) + 1;
+  // `fromJSON` stores only the ids that the payload marks as shared.
+  const shared = [ownerId];
   const settled = { t: SerovalNodeType.IndexedValue, i: ownerId };
-  if (node.t === SerovalNodeType.Promise) {
+  if (node.t === SerovalNodeType.Promise && forgery.resolver) {
+    const resolverId = nextId++;
+    shared.push(resolverId);
+    const success = !!node.s;
+    delete node.f;
+    node.t = SerovalNodeType.PromiseConstructor;
+    node.s = resolverId;
+    record.k.push(`r${resolverId}`);
+    record.v.push({
+      t: success ? SerovalNodeType.PromiseSuccess : SerovalNodeType.PromiseFailure,
+      i: resolverId,
+      a: [null, settled],
+    });
+  } else if (node.t === SerovalNodeType.Promise) {
     node.f = settled;
   } else {
     (node.a as unknown[])[1] = settled;
   }
-  const record = owner.p as { k: unknown[]; v: unknown[] };
+  // Wrap in place, so the parent that holds the promise holds the wrapper.
+  for (const wrapper of forgery.wrappers) {
+    const inner = { ...node };
+    for (const key of Object.keys(node)) {
+      Reflect.deleteProperty(node, key);
+    }
+    Object.assign(
+      node,
+      wrapper === 'array'
+        ? { t: SerovalNodeType.Array, i: nextId++, l: 1, a: [inner], o: 0 }
+        : { t: SerovalNodeType.Object, i: nextId++, p: { k: ['value'], v: [inner] }, o: 0 },
+    );
+  }
   record.k.push(forgery.key);
-  record.v.push({
-    t: SerovalNodeType.Reference,
-    i: findLargestId(tree, new Set()) + 1,
-    s: forgery.reference,
-  });
-  // `fromJSON` stores only the ids that the payload marks as shared.
-  if (marked && !marked.includes(ownerId)) {
-    marked.push(ownerId);
+  record.v.push({ t: SerovalNodeType.Reference, i: nextId, s: forgery.reference });
+  if (marked) {
+    for (const id of shared) {
+      if (!marked.includes(id)) {
+        marked.push(id);
+      }
+    }
   }
   return true;
 }
