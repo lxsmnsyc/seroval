@@ -119,6 +119,20 @@ export interface BaseDeserializerContext extends PluginAccessOptions {
    * settled. Only maintained by `createCrossDeserializer`.
    */
   pending?: Set<number>;
+  /**
+   * Promise settlements of the current call. They run only once the whole
+   * value is built.
+   */
+  settlements: PromiseSettlement[];
+}
+
+interface PromiseSettlement {
+  resolver: Pick<PromiseConstructorResolver, 's' | 'f'>;
+  success: boolean;
+  value: unknown;
+  node: SerovalNode;
+  /** The resolver id of a `PromiseConstructor`, to clear from `pending`. */
+  id: number | undefined;
 }
 
 // Each escape such as `\p{L}` or `\p{RGI_Emoji}` can cost the engine a large
@@ -159,6 +173,7 @@ export function createBaseDeserializerContext(
     depthLimit: options.depthLimit || DEFAULT_DEPTH_LIMIT,
     maxBase64Length,
     regexpPropertyEscapes: MAX_REGEXP_PROPERTY_ESCAPES,
+    settlements: [],
   };
 }
 
@@ -569,15 +584,13 @@ function deserializePromise(
 ): Promise<unknown> {
   const deferred = PROMISE_CONSTRUCTOR();
   const result = assignIndexedValue(ctx, node.i, deferred.p);
-  const deserialized = deserialize(ctx, depth, node.f);
-  if (isThennable(deserialized)) {
-    throw new SerovalMalformedNodeError(node.f, 'a promise cannot resolve to a thenable');
-  }
-  if (node.s) {
-    deferred.s(deserialized);
-  } else {
-    deferred.f(deserialized);
-  }
+  ctx.base.settlements.push({
+    resolver: deferred,
+    success: !!node.s,
+    value: deserialize(ctx, depth, node.f),
+    node: node.f,
+    id: NIL,
+  });
   return result;
 }
 
@@ -688,16 +701,13 @@ function deserializePromiseFulfill(
   const deferred = ctx.base.refs.get(node.i) as PromiseConstructorResolver | undefined;
   if (deferred) {
     validateNodeType(ctx, node, node.i, SerovalNodeType.PromiseConstructor);
-    const deserialized = deserialize(ctx, depth, node.a[1]);
-    if (isThennable(deserialized)) {
-      throw new SerovalMalformedNodeError(node.a[1], 'a promise cannot resolve to a thenable');
-    }
-    if (node.t === SerovalNodeType.PromiseSuccess) {
-      deferred.s(deserialized);
-    } else {
-      deferred.f(deserialized);
-    }
-    ctx.base.pending?.delete(node.i);
+    ctx.base.settlements.push({
+      resolver: deferred,
+      success: node.t === SerovalNodeType.PromiseSuccess,
+      value: deserialize(ctx, depth, node.a[1]),
+      node: node.a[1],
+      id: node.i,
+    });
     return NIL;
   }
   throw new SerovalMissingInstanceError('Promise');
@@ -923,13 +933,43 @@ function deserialize(ctx: DeserializerContext, depth: number, node: SerovalNode)
   }
 }
 
+function settlePromises(ctx: DeserializerContext): void {
+  const settlements = ctx.base.settlements;
+  // A value can gain a `then` method after its promise node, such as a
+  // property later in the same object. Check every value once the whole
+  // tree is built, and settle none while one of them is a thenable.
+  for (const settlement of settlements) {
+    if (isThennable(settlement.value)) {
+      throw new SerovalMalformedNodeError(
+        settlement.node,
+        'a promise cannot resolve to a thenable',
+      );
+    }
+  }
+  for (const settlement of settlements) {
+    if (settlement.success) {
+      settlement.resolver.s(settlement.value);
+    } else {
+      settlement.resolver.f(settlement.value);
+    }
+    if (settlement.id !== NIL) {
+      ctx.base.pending?.delete(settlement.id);
+    }
+  }
+}
+
 export function deserializeTop(ctx: DeserializerContext, node: SerovalNode): unknown {
   // Each call, including each record of a session, gets its own budget.
   ctx.base.regexpPropertyEscapes = MAX_REGEXP_PROPERTY_ESCAPES;
+  ctx.base.settlements = [];
   try {
-    return deserialize(ctx, 0, node);
+    const result = deserialize(ctx, 0, node);
+    settlePromises(ctx);
+    return result;
   } catch (error) {
     throw new SerovalDeserializationError(error);
+  } finally {
+    ctx.base.settlements = [];
   }
 }
 
