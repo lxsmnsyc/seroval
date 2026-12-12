@@ -1407,6 +1407,8 @@ function deferStreamCall(ctx: SerializerContext, node: SerovalStreamCallNode): s
   }
   // Queue the call before its value is serialized: the value can queue
   // assignments of its own, and those must run after the call creates it.
+  // The value runs after every value now being built is done, so none of
+  // them counts as unfinished for it: serialize it with an empty stack.
   base.assignments.push(call);
   const parent = base.stack;
   base.stack = [];
