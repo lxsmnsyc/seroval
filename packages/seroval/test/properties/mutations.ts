@@ -36,11 +36,20 @@ export interface Mutation {
   field: string;
   // `reuse` puts another object of the same tree in the field, so the mutation
   // can forge shared references and cycles.
+  // `entry` appends a key and a value to an object's property record (the
+  // `k` and `v` lists), so a payload can gain a key such as `then`. It applies
+  // to a record picked by `target`, and ignores `field`.
   value:
     | { kind: 'hostile'; value: unknown }
     | { kind: 'reuse'; index: number }
-    | { kind: 'delete' };
+    | { kind: 'delete' }
+    | { kind: 'entry'; key: string; index: number };
 }
+
+const entryKeyArb = fc.oneof(
+  { weight: 2, arbitrary: fc.constantFrom('then', '__proto__', 'constructor', 'toJSON') },
+  fc.string({ maxLength: 3 }),
+);
 
 export const mutationArb: fc.Arbitrary<Mutation> = fc.record({
   target: fc.nat(),
@@ -52,6 +61,12 @@ export const mutationArb: fc.Arbitrary<Mutation> = fc.record({
     { weight: 4, arbitrary: hostileArb.map((value) => ({ kind: 'hostile' as const, value })) },
     { weight: 1, arbitrary: fc.nat().map((index) => ({ kind: 'reuse' as const, index })) },
     { weight: 1, arbitrary: fc.constant({ kind: 'delete' as const }) },
+    {
+      weight: 1,
+      arbitrary: fc
+        .tuple(entryKeyArb, fc.nat())
+        .map(([key, index]) => ({ kind: 'entry' as const, key, index })),
+    },
   ),
 });
 
@@ -67,13 +82,31 @@ function collectObjects(value: unknown, result: object[]): void {
   }
 }
 
+function isRecord(value: object): value is { k: unknown[]; v: unknown[] } {
+  return 'k' in value && 'v' in value && Array.isArray(value.k) && Array.isArray(value.v);
+}
+
 export function mutate(root: unknown, mutations: Mutation[]): void {
   // Collect the objects first, so forged cycles do not loop the walk.
   const objects: object[] = [];
   collectObjects(root, objects);
+  const records: { k: unknown[]; v: unknown[] }[] = [];
+  for (const object of objects) {
+    if (isRecord(object)) {
+      records.push(object);
+    }
+  }
   for (const mutation of mutations) {
     const target = objects[mutation.target % objects.length] as Record<string, unknown>;
-    if (mutation.value.kind === 'delete') {
+    if (mutation.value.kind === 'entry') {
+      // The value is another node of the same tree, such as a reference node.
+      // An earlier mutation can have replaced the record's lists.
+      const record = records.length > 0 ? records[mutation.target % records.length] : undefined;
+      if (record && isRecord(record)) {
+        record.k.push(mutation.value.key);
+        record.v.push(objects[mutation.value.index % objects.length]);
+      }
+    } else if (mutation.value.kind === 'delete') {
       Reflect.deleteProperty(target, mutation.field);
     } else {
       const value =
