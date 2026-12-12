@@ -1,5 +1,11 @@
 # seroval
 
+## 1.8.7
+
+### Patch Changes
+
+- f412cea: Settle decoded promises in `fromJSON` and `fromCrossJSON` only after the whole value is built.
+
 ## 1.8.6
 
 ### Patch Changes
