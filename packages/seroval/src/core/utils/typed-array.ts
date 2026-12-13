@@ -135,3 +135,19 @@ export function readArrayBufferView(
     length: getters.length.call(value) as number,
   };
 }
+
+/**
+ * True when the view's class is not the built-in one, as for Node's `Buffer`.
+ * The prototype decides, so an own `constructor` property changes nothing.
+ */
+export function isViewSubclass(value: ArrayBufferView, isDataView: boolean): boolean {
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (isDataView) {
+    return proto !== DataView.prototype;
+  }
+  // A built-in typed array's prototype inherits straight from the shared
+  // %TypedArray% prototype.
+  return (
+    proto == null || Object.getPrototypeOf(proto) !== Object.getPrototypeOf(Int8Array.prototype)
+  );
+}

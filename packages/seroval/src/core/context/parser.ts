@@ -33,6 +33,8 @@ import {
   type ArrayBufferViewState,
   type TypedArrayValue,
   getTypedArrayName,
+  isViewSubclass,
+  readArrayBufferView,
 } from '../utils/typed-array';
 
 export interface BaseParserContextOptions extends PluginAccessOptions {
@@ -447,9 +449,14 @@ export function createPromiseConstructorNode(
 
 export function getArrayBufferView(
   ctx: BaseParserContext,
-  view: ArrayBufferViewState,
+  current: ArrayBufferView,
+  isDataView: boolean,
 ): ArrayBufferViewState {
-  if (!ctx.compactArrayBufferViews) {
+  const view = readArrayBufferView(current, isDataView);
+  // A subclass such as Node's Buffer is always compacted: small Buffers share
+  // one pool of memory, and sending the whole pool would send other Buffers'
+  // contents.
+  if (!ctx.compactArrayBufferViews && !isViewSubclass(current, isDataView)) {
     return view;
   }
   // Copy only the bytes the view covers, so the output holds no unrelated

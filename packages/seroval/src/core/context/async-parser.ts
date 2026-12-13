@@ -59,7 +59,6 @@ import type {
 import { getErrorOptions } from '../utils/error';
 import promiseToResult from '../utils/promise-to-result';
 import type { BigIntTypedArrayValue, TypedArrayValue } from '../utils/typed-array';
-import { readArrayBufferView } from '../utils/typed-array';
 import type { BaseParserContext, BaseParserContextOptions } from './parser';
 import {
   ObjectKind,
@@ -252,10 +251,7 @@ async function parseView(
   id: number,
   current: TypedArrayValue | BigIntTypedArrayValue | DataView,
 ): Promise<SerovalTypedArrayNode | SerovalBigIntTypedArrayNode | SerovalDataViewNode> {
-  const view = getArrayBufferView(
-    ctx.base,
-    readArrayBufferView(current, type === SerovalNodeType.DataView),
-  );
+  const view = getArrayBufferView(ctx.base, current, type === SerovalNodeType.DataView);
   return createViewNode(type, id, current, view, await parseAsync(ctx, depth, view.buffer));
 }
 

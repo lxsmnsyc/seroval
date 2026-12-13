@@ -55,7 +55,6 @@ import type {
 } from '../types';
 import { getErrorOptions } from '../utils/error';
 import type { BigIntTypedArrayValue, TypedArrayValue } from '../utils/typed-array';
-import { readArrayBufferView } from '../utils/typed-array';
 import type { BaseParserContext, BaseParserContextOptions } from './parser';
 import type { StreamParsePluginContext } from './stream-parser';
 import {
@@ -321,10 +320,7 @@ function parseView(
   id: number,
   current: TypedArrayValue | BigIntTypedArrayValue | DataView,
 ): SerovalTypedArrayNode | SerovalBigIntTypedArrayNode | SerovalDataViewNode {
-  const view = getArrayBufferView(
-    ctx.base,
-    readArrayBufferView(current, type === SerovalNodeType.DataView),
-  );
+  const view = getArrayBufferView(ctx.base, current, type === SerovalNodeType.DataView);
   return createViewNode(type, id, current, view, parseSOS(ctx, depth, view.buffer));
 }
 
