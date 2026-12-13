@@ -20,6 +20,8 @@ const view = new Uint8Array(big, 128, 1024);
 serialize(view);
 ```
 
+A subclass of a typed array or `DataView`, such as Node.js `Buffer`, is the exception: it is always sent with only the bytes it covers. Small `Buffer`s share one pool of memory with other `Buffer`s in the process.
+
 ## Compact views
 
 Pass `compactArrayBufferViews: true` to send only the bytes each view covers:
