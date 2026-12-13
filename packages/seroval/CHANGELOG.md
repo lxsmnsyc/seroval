@@ -1,5 +1,11 @@
 # seroval
 
+## 1.8.8
+
+### Patch Changes
+
+- 9776f50: Send a subclass of a typed array or `DataView`, such as a Node.js `Buffer`, with only the bytes it covers.
+
 ## 1.8.7
 
 ### Patch Changes
