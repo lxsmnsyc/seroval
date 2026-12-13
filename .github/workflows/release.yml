@@ -113,21 +113,34 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      # The plugins and the transport import seroval's build, so seroval
-      # builds first.
+      # Builds every package, in dependency order, so a new package is never
+      # packed without its build.
       - name: Build
-        run: |
-          pnpm --filter seroval build
-          pnpm --filter seroval-plugins build
-          pnpm --filter @seroval/transport build
+        run: pnpm --recursive --filter "./packages/*" run build
 
       - name: Test
-        run: |
-          pnpm --filter seroval test -- --run
-          pnpm --filter seroval-plugins test -- --run
-          pnpm --filter @seroval/transport test -- --run
+        run: pnpm --recursive --filter "./packages/*" run test
         env:
           CI: true
+
+      # Packing does not run build scripts, so a package whose entry files are
+      # missing would publish without them.
+      - name: Check entry files
+        run: |
+          for dir in packages/*/; do
+            node -e '
+              const pkg = require(process.argv[1] + "package.json");
+              if (pkg.private) process.exit(0);
+              const missing = [];
+              for (const file of [pkg.main, pkg.module, pkg.types]) {
+                if (file && !require("fs").existsSync(process.argv[1] + file)) missing.push(file);
+              }
+              if (missing.length) {
+                console.error(pkg.name + " is missing " + missing.join(", "));
+                process.exit(1);
+              }
+            ' "$PWD/$dir"
+          done
 
       - name: Pack
         id: pack

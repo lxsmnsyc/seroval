@@ -1,5 +1,11 @@
 # @seroval/rpc
 
+## 0.1.1
+
+### Patch Changes
+
+- c1c7f1d: Publish the built files. The 0.1.0 package held only its README, license and `package.json`, so every import of it failed.
+
 ## 0.1.0
 
 ### Minor Changes

@@ -2,7 +2,7 @@
   "name": "seroval",
   "type": "module",
   "sideEffects": false,
-  "version": "1.9.2",
+  "version": "1.9.3",
   "files": [
     "dist"
   ],
