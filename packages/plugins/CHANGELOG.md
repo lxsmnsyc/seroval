@@ -1,5 +1,12 @@
 # seroval-plugins
 
+## 1.9.1
+
+### Patch Changes
+
+- bc2a71d: Binary `deserialize` of `AbortSignalPlugin` now refuses a payload that is not an object or has neither `reason` nor `controller` with `SerovalMalformedNodeError`, instead of a raw `TypeError`.
+- 358a156: The web plugins now name the plugin and the field in the error they throw in binary mode when input shares a value between plugin values, as they do in JSON mode.
+
 ## 1.9.0
 
 ### Minor Changes

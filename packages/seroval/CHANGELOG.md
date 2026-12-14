@@ -1,5 +1,26 @@
 # seroval
 
+## 1.9.4
+
+### Patch Changes
+
+- bc2a71d: Binary `deserialize` now reports a plugin that throws on a forged payload as a `SerovalDeserializationError`, as `fromJSON` does, instead of the raw `TypeError`, `RangeError` or `DOMException`.
+- ae7b162: Keep `Object.freeze`, `Object.seal` and `Object.preventExtensions` on an empty array in `serialize`, `compileJSON` and `crossSerialize` output.
+- e983150: An error with the own `name` `'Error'` keeps that name after a round trip, including an `AggregateError`. An `AggregateError` with its default name no longer sends a `name`. An `AggregateError` subclass that does not set its own `name` now decodes with its class name, as an `Error` subclass already did.
+- b2bfc7c: A frozen, sealed or non-extensible `Map` or `Set` keeps that state after it is decoded, in every mode including binary.
+- d621c23: Reject a reference node whose id no earlier node declared in `fromJSON` and `fromCrossJSON`. They returned `undefined` for it before, which hid a payload that was edited or built in the wrong order. A `fromCrossJSON` call per chunk without a shared `refs` map now throws on a cross-chunk reference instead of returning `undefined`.
+- 810e45c: The code that `serializeAsync`, `crossSerializeAsync`, `crossSerializeStream` and `compileJSON` output now marks each rejected promise as handled, as `fromJSON` and binary `deserialize` do. A rejected promise in a field nobody reads no longer causes an unhandled rejection.
+- 5712b37: Fix `serialize` and `crossSerialize` output for a stream that sends the object holding it. The stream got `undefined` instead of that object.
+- 321928b: Fix `crossSerializeStream` and `toCrossJSONStream` reading a shared value before it is defined when a stream that already ended is serialized next to another reference to that value. The events of such a stream now parse after the value that holds the stream.
+- c49d00d: Fix `createStream` and serialized streams when a listener throws, subscribes or sends events during delivery. A listener that throws from `throw` or `return` no longer leaves the stream open: the stream ends first, the other listeners still get the event, and the first error is rethrown afterward. A listener that throws from `next` no longer stops the listeners after it from getting the value. A listener added inside a `next` callback now gets that value once instead of twice, and a listener that ends the stream during its own replay no longer gets a second end. A listener that unsubscribes and subscribes again inside a callback no longer makes the listener list grow.
+
+  A `next`, `return` or `throw` sent from inside a listener now returns before the other listeners see the event. They get it after the current event has reached every listener, so every listener sees the events in the order they were sent.
+
+- bb06449: Fix a value shared by several stream events decoding as `undefined` or failing with `m is not a function` in `serializeAsync`, `crossSerializeAsync`, `toJSONAsync` and `toCrossJSONAsync`. The first place in the output that uses a shared value now defines it.
+- 67134d9: Keep the entry order of a Map or Set that holds a cycle (itself or an ancestor) in `serialize`, `serializeAsync`, `crossSerialize` and `crossSerializeAsync`. An entry that refers to its container no longer moves ahead of the entries before it, and the entries after it keep their place.
+- c2fde88: Keep the key order of an object that holds a cycle (itself or an ancestor) in `serialize`, `serializeAsync`, `crossSerialize` and `crossSerializeAsync`. A key whose value refers back to the object no longer moves behind the keys that follow it.
+- 7df7a32: Throw a Seroval error from `fromJSON` and `compileJSON` when the payload root is not an object, or its `f` is not an integer, or its `m` is not an array of non-negative integers. They used to throw a bare `TypeError`. A payload without `f` is now rejected too, where it used to decode with every feature enabled. `toJSON` always writes `f`.
+
 ## 1.9.3
 
 ### Patch Changes
