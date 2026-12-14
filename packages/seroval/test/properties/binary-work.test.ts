@@ -10,6 +10,14 @@ import { decode, encode } from './binary';
 // must not make it walk one large value again and again, or hand one long
 // string to many plugin values to parse.
 
+class Source {
+  constructor(public text: string) {}
+}
+
+class Sink {
+  constructor(public source: unknown) {}
+}
+
 class Link {
   constructor(
     public label: string,
@@ -370,6 +378,71 @@ describe('binary decoder work grows with the input', () => {
         }
         expect(length).toBe(depth);
       }),
+      WORK_PARAMETERS,
+    );
+  });
+
+  it('one long string passed on by a nested plugin value', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 1_000_000, max: 2_000_000 }),
+        fc.integer({ min: 200, max: 400 }),
+        async (length, count) => {
+          let received = 0;
+          // A plugin that returns the string it got, and one that reads it.
+          const SourcePlugin = createPlugin<Source, never, { text: string }>({
+            tag: 'test/source',
+            test: (value) => value instanceof Source,
+            parse: {},
+            serialize: () => '',
+            deserialize: () => undefined as never,
+            binary: {
+              serialize: (value) => ({ text: value.text }),
+              deserialize: (data) => data.text as never,
+            },
+          });
+          const SinkPlugin = createPlugin<Sink, never, { source: unknown }>({
+            tag: 'test/sink',
+            test: (value) => value instanceof Sink,
+            parse: {},
+            serialize: () => '',
+            deserialize: () => undefined as never,
+            binary: {
+              serialize: (value) => ({ source: value.source }),
+              deserialize: (data) => {
+                if (typeof data.source === 'string') {
+                  received += data.source.length;
+                }
+                return new Sink(data.source);
+              },
+            },
+          });
+          const source = new Source('a'.repeat(length));
+          const values: Sink[] = [];
+          for (let i = 0; i < count; i++) {
+            values.push(new Sink(source));
+          }
+          const bytes = await encode(values, { plugins: [SourcePlugin, SinkPlugin] });
+          const errors: unknown[] = [];
+          try {
+            await decode([bytes], {
+              plugins: [SourcePlugin, SinkPlugin],
+              onError(error) {
+                errors.push(error);
+              },
+            });
+          } catch (error) {
+            errors.push(error);
+          }
+          const repeated = received - length;
+          expect(repeated).toBeLessThanOrEqual(
+            bytes.length * REPEATED_BYTES_PER_BYTE + FREE_REPEATED_BYTES,
+          );
+          for (const error of errors) {
+            expect(error).toBeInstanceOf(SerovalBinaryWorkLimitError);
+          }
+        },
+      ),
       WORK_PARAMETERS,
     );
   });

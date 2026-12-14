@@ -603,10 +603,13 @@ function chargeWalk(ctx: DeserializerContext, steps: number): void {
 function getPluginInputSize(ctx: DeserializerContext, id: number): number {
   const type = ctx.refs.types.get(id);
   const value = ctx.refs.values.get(id);
-  if (type === SerovalBinaryType.String && typeof value === 'string') {
+  // A nested plugin hands on the value it built, which may be a string or a
+  // buffer it got from its own payload.
+  const nested = type === SerovalBinaryType.Plugin;
+  if ((nested || type === SerovalBinaryType.String) && typeof value === 'string') {
     return value.length;
   }
-  if (type === SerovalBinaryType.ArrayBuffer && value instanceof ArrayBuffer) {
+  if ((nested || type === SerovalBinaryType.ArrayBuffer) && value instanceof ArrayBuffer) {
     return value.byteLength;
   }
   return 0;
@@ -636,10 +639,10 @@ function getPluginWeight(ctx: DeserializerContext, id: number): number {
   const queue = [id];
   for (let i = 0; i < queue.length; i++) {
     const current = queue[i];
+    weight += getPluginInputSize(ctx, current);
     if (refs.types.get(current) === SerovalBinaryType.Plugin) {
       continue;
     }
-    weight += getPluginInputSize(ctx, current);
     const children = refs.children.get(current);
     if (children) {
       chargeWalk(ctx, children.length + 1);
@@ -668,16 +671,16 @@ function chargePluginInputs(ctx: DeserializerContext, options: number): void {
   const queue = [options];
   for (let i = 0; i < queue.length; i++) {
     const current = queue[i];
-    // A plugin gets the value a nested plugin built, not that plugin's
-    // payload, so the walk stops there.
-    if (refs.types.get(current) === SerovalBinaryType.Plugin) {
-      continue;
-    }
     if (refs.pluginInputs.has(current)) {
       addRepeatedPluginBytes(ctx, getPluginWeight(ctx, current));
       continue;
     }
     refs.pluginInputs.add(current);
+    // A plugin gets the value a nested plugin built, not that plugin's
+    // payload, so the walk stops there. Its built value counts above.
+    if (refs.types.get(current) === SerovalBinaryType.Plugin) {
+      continue;
+    }
     const children = refs.children.get(current);
     if (children) {
       chargeWalk(ctx, children.length + 1);
