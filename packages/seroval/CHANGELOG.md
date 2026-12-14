@@ -1,5 +1,11 @@
 # seroval
 
+## 1.8.9
+
+### Patch Changes
+
+- Refuse decoded values that could be adopted as thenables. `fromJSON` and `fromCrossJSON` now reject an object that would get a `then` method. They also reject a reference or a plugin value that is a thenable other than a native promise.
+
 ## 1.8.8
 
 ### Patch Changes
