@@ -53,6 +53,7 @@ export const ERROR_CODES = {
   InvalidBinaryLimit: 'SRV026',
   ArrayBufferLengthLimit: 'SRV027',
   ArrayLengthLimit: 'SRV028',
+  BinaryWorkLimit: 'SRV029',
 } as const;
 
 export type ErrorName = keyof typeof ERROR_CODES;
@@ -88,6 +89,7 @@ export interface CatalogDetails {
   SRV026: { option: string; value: unknown };
   SRV027: { limit: number };
   SRV028: { limit: number };
+  SRV029: Record<never, never>;
 }
 
 export interface CatalogEntry<C extends ErrorCode = ErrorCode> {
@@ -380,6 +382,12 @@ There are few workarounds for this problem:
       'SerovalArrayLengthLimitError',
       'An array is longer than maxArrayLength',
       ({ limit }) => 'Array exceeds maxArrayLength (' + limit + ')',
+    ),
+    SRV029: defineEntry(
+      'SRV029',
+      'SerovalBinaryWorkLimitError',
+      'The binary input asks for more work than its size allows',
+      () => 'Binary input exceeds the work allowed for its size.',
     ),
   };
 }

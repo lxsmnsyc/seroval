@@ -91,6 +91,7 @@ A number in `path` is an array index, and a string is a property key. The produc
 | [SRV026](./errors/SRV026.md) | `RangeError` | `maxArrayBufferLength` or `maxArrayLength` is not a non-negative safe integer. |
 | [SRV027](./errors/SRV027.md) | `SerovalArrayBufferLimitError` | An `ArrayBuffer` is larger than `maxArrayBufferLength`. |
 | [SRV028](./errors/SRV028.md) | `SerovalArrayLengthLimitError` | An array is longer than `maxArrayLength`. |
+| [SRV029](./errors/SRV029.md) | `SerovalBinaryWorkLimitError` | The input asks for more work than its size allows. |
 
 Binary mode also uses errors from the [codes](#codes) below:
 
@@ -159,6 +160,7 @@ The types `ErrorCode`, `ErrorName`, `SerovalErrorStep`, `CatalogEntry` and `Sero
 | [SRV026](./errors/SRV026.md) | `RangeError` | A binary limit option is invalid. |
 | [SRV027](./errors/SRV027.md) | `SerovalArrayBufferLimitError` | An ArrayBuffer is larger than maxArrayBufferLength. |
 | [SRV028](./errors/SRV028.md) | `SerovalArrayLengthLimitError` | An array is longer than maxArrayLength. |
+| [SRV029](./errors/SRV029.md) | `SerovalBinaryWorkLimitError` | The binary input asks for more work than its size allows. |
 
 ## Related
 

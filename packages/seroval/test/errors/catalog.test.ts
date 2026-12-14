@@ -96,6 +96,7 @@ const THROWERS: { [C in ErrorCode]: () => unknown } = {
     ),
   SRV027: () => new errors.SerovalArrayBufferLimitError(3),
   SRV028: () => new errors.SerovalArrayLengthLimitError(3),
+  SRV029: () => new errors.SerovalBinaryWorkLimitError(),
 };
 
 describe('catalog', () => {

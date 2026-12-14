@@ -6,6 +6,7 @@ import {
   SerovalAbortedError,
   SerovalArrayBufferLimitError,
   SerovalArrayLengthLimitError,
+  SerovalBinaryWorkLimitError,
   SerovalBase64LimitError,
   SerovalConflictedNodeIdError,
   SerovalDepthLimitError,
@@ -80,6 +81,7 @@ const CASES: [string, () => SerovalError, string][] = [
   ['SerovalMissingBinaryRefError', () => new SerovalMissingBinaryRefError(42), 'SRV025'],
   ['SerovalArrayBufferLimitError', () => new SerovalArrayBufferLimitError(3), 'SRV027'],
   ['SerovalArrayLengthLimitError', () => new SerovalArrayLengthLimitError(3), 'SRV028'],
+  ['SerovalBinaryWorkLimitError', () => new SerovalBinaryWorkLimitError(), 'SRV029'],
 ];
 
 describe('SerovalError classes', () => {

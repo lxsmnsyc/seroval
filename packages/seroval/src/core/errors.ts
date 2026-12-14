@@ -393,3 +393,10 @@ export class SerovalArrayLengthLimitError extends SerovalError {
     this.name = 'SerovalArrayLengthLimitError';
   }
 }
+
+export class SerovalBinaryWorkLimitError extends SerovalError {
+  constructor() {
+    super('', undefined, createInit('SRV029', {}));
+    this.name = 'SerovalBinaryWorkLimitError';
+  }
+}

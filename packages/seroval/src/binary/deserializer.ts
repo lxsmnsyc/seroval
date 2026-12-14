@@ -18,6 +18,7 @@ import { PROMISE_CONSTRUCTOR, type PromiseConstructorResolver } from '../core/co
 import {
   SerovalArrayBufferLimitError,
   SerovalArrayLengthLimitError,
+  SerovalBinaryWorkLimitError,
   SerovalDeserializationError,
   SerovalError,
   SerovalMalformedBinarySourceError,
@@ -73,6 +74,15 @@ const DEFAULT_MAX_ARRAY_LENGTH = 1_000_000;
 // Holes a payload may declare before each one must be paid for with a byte
 // of input. Small sparse arrays such as `[1, , 3]` stay within it.
 const FREE_ARRAY_HOLES = 64;
+// Steps that subtree waits may take per byte of input, past a free amount.
+// An honest payload walks each node about twice, and every node takes bytes.
+const WALK_STEPS_PER_BYTE = 4;
+const FREE_WALK_STEPS = 65_536;
+// Bytes of strings and buffers that plugins may get again, per byte of input,
+// past a free amount. Equal strings share one node, so honest payloads repeat
+// some, such as many URLs with the same address.
+const REPEATED_PLUGIN_BYTES_PER_BYTE = 16;
+const FREE_REPEATED_PLUGIN_BYTES = 16 * 1024 * 1024;
 
 // The join state of a container: how many child assignments are still
 // outstanding, and a resolver that fires once the count reaches zero.
@@ -129,6 +139,20 @@ export interface ReferenceMap {
   // Ids whose subtree holds no open container. A closed container takes no
   // more assignments, so this never has to be undone either.
   closed: Set<number>;
+  // Set once an assignment names an id that is not declared yet. Such an id
+  // can later be declared as anything, so a closed container may then hold a
+  // value declared after it, such as a plugin that waits on that container.
+  forwardRefs: boolean;
+  // Bytes received by every payload that uses this map, and the steps that
+  // subtree waits took. The steps may not outgrow the bytes, so many small
+  // nodes cannot make the waits walk one large subtree again and again.
+  inputBytes: number;
+  walkSteps: number;
+  // Strings and buffers already handed to a plugin, and the bytes of the ones
+  // handed over again. A plugin parses or copies what it gets, so one long
+  // string shared by many plugin values would be parsed once per value.
+  pluginInputs: Set<number>;
+  repeatedPluginBytes: number;
 }
 
 export function createReferenceMap(): ReferenceMap {
@@ -142,6 +166,11 @@ export function createReferenceMap(): ReferenceMap {
     children: new Map(),
     complete: new Set(),
     closed: new Set(),
+    forwardRefs: false,
+    inputBytes: 0,
+    walkSteps: 0,
+    pluginInputs: new Set(),
+    repeatedPluginBytes: 0,
   };
 }
 
@@ -481,6 +510,9 @@ const PENDING_TARGETS = [
 ];
 
 function trackChild(ctx: DeserializerContext, parent: number, child: number): void {
+  if (!ctx.refs.types.has(child)) {
+    ctx.refs.forwardRefs = true;
+  }
   const current = ctx.refs.children.get(parent);
   if (current) {
     current.push(child);
@@ -512,8 +544,13 @@ async function awaitSubtree(ctx: DeserializerContext, id: number, owner?: number
   if (ctx.refs.unsettled === 0 || ctx.refs.complete.has(id)) {
     return;
   }
-  // A plugin's wait steps over its own value, so it cannot share a walk.
-  if (owner != null) {
+  // Every container in a plugin's payload was closed before the Plugin node,
+  // and a closed container takes no more assignments, so none can hold the
+  // plugin and its wait can be shared. Only an assignment that named an id
+  // before its declaration can make a closed container hold it. The wait then
+  // steps over the containers that hold its own value, so it cannot be
+  // shared.
+  if (owner != null && ctx.refs.forwardRefs) {
     await walkSubtree(ctx, id, owner);
     return;
   }
@@ -523,6 +560,65 @@ async function awaitSubtree(ctx: DeserializerContext, id: number, owner?: number
     ctx.subtreeWaits.set(id, wait);
   }
   await wait;
+}
+
+function chargeWalk(ctx: DeserializerContext, steps: number): void {
+  const refs = ctx.refs;
+  refs.walkSteps += steps;
+  if (refs.walkSteps > refs.inputBytes * WALK_STEPS_PER_BYTE + FREE_WALK_STEPS) {
+    throw new SerovalBinaryWorkLimitError();
+  }
+}
+
+// The size of a string or buffer that a plugin would parse or copy.
+function getPluginInputSize(ctx: DeserializerContext, id: number): number {
+  const type = ctx.refs.types.get(id);
+  const value = ctx.refs.values.get(id);
+  if (type === SerovalBinaryType.String && typeof value === 'string') {
+    return value.length;
+  }
+  if (type === SerovalBinaryType.ArrayBuffer && value instanceof ArrayBuffer) {
+    return value.byteLength;
+  }
+  return 0;
+}
+
+/**
+ * Counts the strings and buffers in a plugin's payload that an earlier plugin
+ * value already got. Their bytes may not outgrow the input, so a payload
+ * cannot make plugins parse one long string thousands of times.
+ */
+function chargePluginInputs(ctx: DeserializerContext, options: number): void {
+  const refs = ctx.refs;
+  const seen = new Set<number>([options]);
+  const queue = [options];
+  for (let i = 0; i < queue.length; i++) {
+    const current = queue[i];
+    const size = getPluginInputSize(ctx, current);
+    if (size > 0) {
+      if (refs.pluginInputs.has(current)) {
+        refs.repeatedPluginBytes += size;
+        if (
+          refs.repeatedPluginBytes >
+          refs.inputBytes * REPEATED_PLUGIN_BYTES_PER_BYTE + FREE_REPEATED_PLUGIN_BYTES
+        ) {
+          throw new SerovalBinaryWorkLimitError();
+        }
+      } else {
+        refs.pluginInputs.add(current);
+      }
+    }
+    const children = refs.children.get(current);
+    if (children) {
+      chargeWalk(ctx, children.length + 1);
+      for (const child of children) {
+        if (!seen.has(child)) {
+          seen.add(child);
+          queue.push(child);
+        }
+      }
+    }
+  }
 }
 
 async function walkSubtree(
@@ -546,6 +642,7 @@ async function walkSubtree(
       const held = ctx.refs.children.get(current);
       let blocked = false;
       if (held && owner != null) {
+        chargeWalk(ctx, held.length);
         blocked = held.indexOf(owner) !== -1;
       }
       if (blocked) {
@@ -560,6 +657,7 @@ async function walkSubtree(
     // Re-read: more assignments may have been parsed while awaiting.
     const children = ctx.refs.children.get(current);
     if (children) {
+      chargeWalk(ctx, children.length + 1);
       for (let j = 0, len = children.length; j < len; j++) {
         const child = children[j];
         if (!seen.has(child) && !complete.has(child)) {
@@ -1491,6 +1589,7 @@ async function deserializePluginInner(
   // `undefined` with no way to recover.
   await awaitSubtree(ctx, options, id);
   const actualOptions = getRefSync(ctx, options);
+  chargePluginInputs(ctx, options);
 
   if (ctx.plugins) {
     for (let i = 0, len = ctx.plugins.length; i < len; i++) {
@@ -1970,6 +2069,7 @@ export function pushDeserializeChunk(
       ctx.chunks.push(chunk);
       ctx.chunkSize += chunk.length;
       ctx.inputBytes += chunk.length;
+      ctx.refs.inputBytes += chunk.length;
     }
   } else {
     ctx.done = true;
