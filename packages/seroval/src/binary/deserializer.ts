@@ -86,6 +86,20 @@ const FREE_REPEATED_PLUGIN_BYTES = 64 * 1024 * 1024;
 
 // The join state of a container: how many child assignments are still
 // outstanding, and a resolver that fires once the count reaches zero.
+// Most writes take one value, so they are queued without wrapping.
+type QueuedAssignment =
+  | { many: false; ref: number; apply: (value: unknown) => void }
+  | { many: true; refs: number[]; apply: (values: unknown[]) => void };
+
+const ignoreRejection = (): void => {};
+
+// Takes the place of a queued write once it has been applied.
+const DRAINED: QueuedAssignment = {
+  many: false,
+  ref: 0,
+  apply() {},
+};
+
 interface PendingState {
   count: number;
   // Set once the container's `Pending` node is read. Assignments after it,
@@ -99,14 +113,19 @@ interface PendingState {
   // Assignment nodes read for the container. Its `Pending` node must state
   // the same amount.
   received: number;
-  // The last assignment that waits on a plugin, or on such an assignment.
-  // Later assignments queue behind it, so they apply in wire order.
-  tail: Promise<void> | undefined;
+  // Assignments waiting behind one that waits on a plugin, so they apply in
+  // wire order. Set while the queue drains. A plain list keeps a queued write
+  // as small as its node, even when the plugin never resolves.
+  queue: QueuedAssignment[] | undefined;
   // The declared length of an Array, which every index must stay below. -1
   // for the other containers.
   length: number;
   // Created only when something waits for the container to settle.
   resolver: PromiseConstructorResolver | undefined;
+  // Set when the payload that declared the container failed before the
+  // container settled. Its waits then fail too, and it takes no more nodes,
+  // so a later payload of the session cannot wait on it forever.
+  failure: { reason: unknown } | undefined;
 }
 
 export interface ReferenceMap {
@@ -545,9 +564,15 @@ function trackChild(ctx: DeserializerContext, parent: number, child: number): vo
  * the same value, say), so a finished walk records its ids in `complete` and a
  * wait on an id that is already being walked joins that walk.
  */
-async function awaitSubtree(ctx: DeserializerContext, id: number, owner?: number): Promise<void> {
+// Returns the wait itself, with no async frame of its own, so a plugin that
+// waits on a value that never settles holds only its own frame.
+function awaitSubtree(
+  ctx: DeserializerContext,
+  id: number,
+  owner?: number,
+): Promise<void> | undefined {
   if (ctx.refs.unsettled === 0 || ctx.refs.complete.has(id)) {
-    return;
+    return undefined;
   }
   // Every container in a plugin's payload was closed before the Plugin node,
   // and a closed container takes no more assignments, so none can hold the
@@ -556,15 +581,14 @@ async function awaitSubtree(ctx: DeserializerContext, id: number, owner?: number
   // steps over the containers that hold its own value, so it cannot be
   // shared.
   if (owner != null && ctx.refs.forwardRefs) {
-    await walkSubtree(ctx, id, owner);
-    return;
+    return walkSubtree(ctx, id, owner);
   }
   let wait = ctx.subtreeWaits.get(id);
   if (!wait) {
     wait = walkSubtree(ctx, id, undefined);
     ctx.subtreeWaits.set(id, wait);
   }
-  await wait;
+  return wait;
 }
 
 function chargeWalk(ctx: DeserializerContext, steps: number): void {
@@ -612,6 +636,9 @@ function getPluginWeight(ctx: DeserializerContext, id: number): number {
   const queue = [id];
   for (let i = 0; i < queue.length; i++) {
     const current = queue[i];
+    if (refs.types.get(current) === SerovalBinaryType.Plugin) {
+      continue;
+    }
     weight += getPluginInputSize(ctx, current);
     const children = refs.children.get(current);
     if (children) {
@@ -641,6 +668,11 @@ function chargePluginInputs(ctx: DeserializerContext, options: number): void {
   const queue = [options];
   for (let i = 0; i < queue.length; i++) {
     const current = queue[i];
+    // A plugin gets the value a nested plugin built, not that plugin's
+    // payload, so the walk stops there.
+    if (refs.types.get(current) === SerovalBinaryType.Plugin) {
+      continue;
+    }
     if (refs.pluginInputs.has(current)) {
       addRepeatedPluginBytes(ctx, getPluginWeight(ctx, current));
       continue;
@@ -742,7 +774,7 @@ async function getRefAsync(ctx: DeserializerContext, ref: number): Promise<{ val
 }
 
 function invalidatePending(ctx: DeserializerContext, entry: PendingState) {
-  if (entry.count === 0 && !entry.settled) {
+  if (entry.count === 0 && !entry.settled && !entry.failure) {
     entry.settled = true;
     ctx.refs.unsettled--;
     entry.resolver?.s(true);
@@ -751,6 +783,10 @@ function invalidatePending(ctx: DeserializerContext, entry: PendingState) {
 
 // Returns a promise for a container that has not settled yet.
 function waitPending(entry: PendingState): Promise<unknown> | undefined {
+  if (entry.failure) {
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- The waits fail with the reason the payload failed with, as given.
+    return Promise.reject(entry.failure.reason);
+  }
   if (entry.settled) {
     return undefined;
   }
@@ -782,7 +818,8 @@ function createPending(ctx: DeserializerContext, id: number, length = -1) {
     resolver: undefined,
     received: 0,
     length,
-    tail: undefined,
+    queue: undefined,
+    failure: undefined,
   });
   ctx.refs.unsettled++;
   ctx.containers.push(id);
@@ -796,7 +833,7 @@ function openAssignment(
   id: number,
 ): PendingState {
   const entry = ctx.refs.pendingResolvers.get(id);
-  if (!entry || entry.declared) {
+  if (!entry || entry.declared || entry.failure) {
     throw new SerovalMalformedBinaryTypeError(type);
   }
   entry.received++;
@@ -812,7 +849,7 @@ function deserializePending(ctx: DeserializerContext) {
   const amount = deserializeUint(ctx);
 
   const entry = ctx.refs.pendingResolvers.get(id);
-  if (!entry || entry.declared) {
+  if (!entry || entry.declared || entry.failure) {
     throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.Pending);
   }
   // The serializer sends every assignment of a container before its
@@ -969,9 +1006,34 @@ function runAssignment(
   valueRef: number,
   apply: (value: unknown) => void,
 ): void {
-  queueAssignment(ctx, container, [valueRef], (values) => {
-    apply(values[0]);
-  });
+  const entry = ctx.refs.pendingResolvers.get(container);
+  if (entry && (entry.queue || ctx.refs.deferred.has(valueRef))) {
+    enqueueAssignment(ctx, container, entry, { many: false, ref: valueRef, apply });
+    return;
+  }
+  try {
+    apply(getRefSync(ctx, valueRef));
+  } catch (err) {
+    ctx.onError(err);
+  } finally {
+    popPendingState(ctx, container);
+  }
+}
+
+function enqueueAssignment(
+  ctx: DeserializerContext,
+  container: number,
+  entry: PendingState,
+  item: QueuedAssignment,
+): void {
+  trackInflight(ctx, container, 1);
+  if (entry.queue) {
+    entry.queue.push(item);
+  } else {
+    entry.queue = [item];
+    // The drain reports each write's error through `onError`.
+    drainAssignments(ctx, container, entry, entry.queue).catch(ignoreRejection);
+  }
 }
 
 function queueAssignment(
@@ -990,9 +1052,8 @@ function queueAssignment(
   // A write that waits on a plugin also holds back every later write of the
   // container. Otherwise a Set, a Map or an object would take its entries out
   // of the order they were sent in.
-  if (entry && (deferred || entry.tail)) {
-    trackInflight(ctx, container, 1);
-    entry.tail = applyQueuedAssignment(ctx, container, entry.tail, valueRefs, apply);
+  if (entry && (deferred || entry.queue)) {
+    enqueueAssignment(ctx, container, entry, { many: true, refs: valueRefs, apply });
     return;
   }
   try {
@@ -1008,27 +1069,36 @@ function queueAssignment(
   }
 }
 
-async function applyQueuedAssignment(
+// Applies queued writes one at a time, in the order they were read. Writes
+// queued while it waits join the same list.
+async function drainAssignments(
   ctx: DeserializerContext,
   container: number,
-  previous: Promise<void> | undefined,
-  valueRefs: number[],
-  apply: (values: unknown[]) => void,
+  entry: PendingState,
+  queue: QueuedAssignment[],
 ): Promise<void> {
-  // The previous write never rejects: its errors go to `onError`.
-  await previous;
-  try {
-    const values: unknown[] = [];
-    for (const ref of valueRefs) {
-      values.push((await getRefAsync(ctx, ref)).value);
+  for (let i = 0; i < queue.length; i++) {
+    const item = queue[i];
+    // Drop the applied write, so a long queue does not keep every closure.
+    queue[i] = DRAINED;
+    try {
+      if (item.many) {
+        const values: unknown[] = [];
+        for (const ref of item.refs) {
+          values.push((await getRefAsync(ctx, ref)).value);
+        }
+        item.apply(values);
+      } else {
+        item.apply((await getRefAsync(ctx, item.ref)).value);
+      }
+    } catch (err) {
+      ctx.onError(err);
+    } finally {
+      trackInflight(ctx, container, -1);
+      popPendingState(ctx, container);
     }
-    apply(values);
-  } catch (err) {
-    ctx.onError(err);
-  } finally {
-    trackInflight(ctx, container, -1);
-    popPendingState(ctx, container);
   }
+  entry.queue = undefined;
 }
 
 function deserializeObjectAssign(ctx: DeserializerContext) {
@@ -1103,7 +1173,12 @@ async function deserializeObjectFlagInner(
   entry: PendingState,
 ) {
   // A flag can only be applied once every property is in place.
-  await waitPending(entry);
+  try {
+    await waitPending(entry);
+  } catch {
+    // The payload failed, and its failure was already reported.
+    return;
+  }
   applyObjectFlag(ctx, id, flag);
 }
 
@@ -1118,6 +1193,9 @@ function deserializeObjectFlag(ctx: DeserializerContext) {
   if (!entry) {
     ctx.onError(new SerovalMalformedBinarySourceError());
     return;
+  }
+  if (entry.failure) {
+    throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.ObjectFlag);
   }
   // Most objects are extensible, so there is nothing to apply.
   if (flag !== SerovalObjectFlags.None) {
@@ -1444,8 +1522,6 @@ function deserializeSetAdd(ctx: DeserializerContext) {
   });
 }
 
-const ignoreRejection = (): void => {};
-
 function deserializePromise(ctx: DeserializerContext) {
   const promise = deserializeId(ctx, SerovalBinaryType.Promise);
 
@@ -1612,20 +1688,30 @@ async function runPluginDeserialize(
   return await result;
 }
 
-async function deserializePluginInner(
+// oxlint-disable-next-line typescript/promise-function-async -- An async function would keep its frame alive for as long as the wait lasts.
+function deserializePluginInner(
+  ctx: DeserializerContext,
+  id: number,
+  tag: number,
+  options: number,
+): Promise<unknown> {
+  // A plugin builds a native value out of its payload and most of them copy
+  // what they are given (`FormData.append`, `new CustomEvent`, ...), so the
+  // payload has to be fully materialized first. Without this a nested async
+  // value - a File's bytes, say - is still missing and gets copied as
+  // `undefined` with no way to recover. The wait holds only a callback, not
+  // an async frame, since a peer can keep it waiting for as long as it likes.
+  const wait = awaitSubtree(ctx, options, id) ?? Promise.resolve();
+  return wait.then(async () => buildPluginValue(ctx, id, tag, options));
+}
+
+async function buildPluginValue(
   ctx: DeserializerContext,
   id: number,
   tag: number,
   options: number,
 ): Promise<unknown> {
   const actualTag = getRefSync(ctx, tag) as string;
-
-  // A plugin builds a native value out of its payload and most of them copy
-  // what they are given (`FormData.append`, `new CustomEvent`, ...), so the
-  // payload has to be fully materialized first. Without this a nested async
-  // value - a File's bytes, say - is still missing and gets copied as
-  // `undefined` with no way to recover.
-  await awaitSubtree(ctx, options, id);
   const actualOptions = getRefSync(ctx, options);
   chargePluginInputs(ctx, options);
 
@@ -1713,9 +1799,7 @@ function deserializePlugin(ctx: DeserializerContext) {
   ctx.refs.deferred.set(id, task);
   // Whoever consumes this value (an assignment, the root, a Promise) reports a
   // failure; this only keeps an unconsumed rejection from going unhandled.
-  task.catch(() => {
-    // handled by the consumer
-  });
+  task.catch(ignoreRejection);
 }
 
 async function deserializeRootInner(ctx: DeserializerContext, ref: number) {
@@ -2136,6 +2220,13 @@ export function abortDeserialize(ctx: DeserializerContext, reason: unknown): voi
   }
   ctx.aborted = true;
   ctx.root.resolver.f(reason);
+  for (const id of ctx.containers) {
+    const entry = ctx.refs.pendingResolvers.get(id);
+    if (entry && !entry.settled && !entry.failure) {
+      entry.failure = { reason };
+      entry.resolver?.f(reason);
+    }
+  }
   // The failure is already reported through `onError`. The promises are
   // marked as handled when they are created, so rejecting them here does not
   // report the failure again as unhandled.

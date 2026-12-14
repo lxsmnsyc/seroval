@@ -908,10 +908,17 @@ describe('binary decoder promise settlement', () => {
         node(preamble(), objectNode(50), objectNode(1), stringNode(2, 'k'), objectAssign(1, 2, 99)),
       );
     }).toThrow();
-    // Walking object 1 reaches id 99 before it exists.
+    // Walking object 1 reaches id 99 before it exists. Object 1 belongs to the
+    // failed payload, so closing it may be refused.
     const second = session.open({ onError() {} });
     second.result.catch(() => {});
-    second.push(node(preamble(), pending(1, 1), promiseNode(10), promiseSuccess(10, 1), root(10)));
+    try {
+      second.push(
+        node(preamble(), pending(1, 1), promiseNode(10), promiseSuccess(10, 1), root(10)),
+      );
+    } catch {
+      // The payload may already be aborted.
+    }
     await waitTurn();
     // Id 99 is now an open object that settles a promise.
     const third = session.open<Promise<unknown>>({ onError() {} });

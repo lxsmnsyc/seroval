@@ -10,6 +10,13 @@ import { decode, encode } from './binary';
 // must not make it walk one large value again and again, or hand one long
 // string to many plugin values to parse.
 
+class Link {
+  constructor(
+    public label: string,
+    public next: Link | null,
+  ) {}
+}
+
 class List {
   constructor(public items: number[]) {}
 }
@@ -265,6 +272,104 @@ describe('binary decoder work grows with the input', () => {
           expect(result.value).toHaveLength(count);
         },
       ),
+      WORK_PARAMETERS,
+    );
+  });
+
+  it('later payloads never wait on a container of a failed payload', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 50 }),
+        fc.nat(),
+        fc.boolean(),
+        async (size, filled, throughPlugin) => {
+          const errors: unknown[] = [];
+          const session = binary.createDeserializer({
+            plugins: [ReaderPlugin],
+            onError(error) {
+              errors.push(error);
+            },
+          });
+          // An array that is still missing items when its payload fails.
+          const w = new Writer().byte(NODE_PREAMBLE).byte(1);
+          w.string(2, ReaderPlugin.tag).string(5, '').string(6, 'items');
+          w.byte(NODE_ARRAY).uint(9).uint(size);
+          for (let i = 0; i < filled % size; i++) {
+            w.byte(NODE_ARRAY_ASSIGN).uint(9).uint(i).uint(5);
+          }
+          w.byte(0xff);
+          const first = session.open({ onError() {} });
+          first.result.catch(() => {});
+          try {
+            first.push(w.bytes());
+          } catch {
+            // The payload fails on the unknown node.
+          }
+          // A later payload hands the array to a plugin, or returns it.
+          const next = new Writer().byte(NODE_PREAMBLE).byte(1);
+          if (throughPlugin) {
+            next.byte(NODE_OBJECT).uint(20).byte(NODE_OBJECT_ASSIGN).uint(20).uint(6).uint(9);
+            next.byte(NODE_PENDING).uint(20).uint(1);
+            next.byte(NODE_PLUGIN).uint(21).uint(2).uint(20).byte(NODE_ROOT).uint(21);
+          } else {
+            next.byte(NODE_ROOT).uint(9);
+          }
+          const second = session.open({ onError() {} });
+          const settled = second.result.then(
+            () => 'resolved',
+            () => 'rejected',
+          );
+          try {
+            second.push(next.bytes());
+            second.end();
+          } catch {
+            // Refusing the payload outright also settles it.
+          }
+          const timeout = new Promise((resolve) => {
+            setTimeout(resolve, 200, 'hung');
+          });
+          expect(await Promise.race([settled, timeout])).toBe('rejected');
+          session.abort(new Error('done'));
+        },
+      ),
+      { ...FUZZ_PARAMETERS, numRuns: 20 },
+    );
+  });
+
+  it('nested plugin values', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 300, max: 400 }), async (depth) => {
+        const LinkPlugin = createPlugin<Link, never, { label: string; next: Link | null }>({
+          tag: 'test/link',
+          test: (value) => value instanceof Link,
+          parse: {},
+          serialize: () => '',
+          deserialize: () => undefined as never,
+          binary: {
+            serialize: (value) => ({ label: value.label, next: value.next }),
+            deserialize: (data) => new Link(data.label, data.next),
+          },
+        });
+        // Each plugin value holds the next one and a label of its own.
+        let value: Link | null = null;
+        for (let i = 0; i < depth; i++) {
+          value = new Link(String(i) + 'x'.repeat(5_000), value);
+        }
+        const bytes = await encode(value, { plugins: [LinkPlugin], depthLimit: depth * 4 });
+        const errors: unknown[] = [];
+        const result = await decode<Link>([bytes], {
+          plugins: [LinkPlugin],
+          onError(error) {
+            errors.push(error);
+          },
+        });
+        expect(errors).toEqual([]);
+        let length = 0;
+        for (let current: Link | null = result.value; current; current = current.next) {
+          length++;
+        }
+        expect(length).toBe(depth);
+      }),
       WORK_PARAMETERS,
     );
   });

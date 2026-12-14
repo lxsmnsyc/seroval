@@ -253,6 +253,8 @@ second.author === first.user; // true
 
 Decode the payloads in the order they were sent, with the same pair of maps. If a payload refers to a value the receiver never decoded, `onError` receives an error such as `SerovalMissingBinaryRefError`, and the value is incomplete. In a [session](#payloads-that-stream-at-once), `push` throws that error instead.
 
+When a payload fails, the values it left unfinished stay unfinished. A later payload that uses one of them fails with the same error, and a later payload that tries to finish one is refused, so no payload waits on them forever.
+
 ### Payloads that stream at once
 
 `binary.deserialize` decodes asynchronously, so two payloads that stream at the same time can decode out of order. `binary.createDeserializer()` creates a session for that case, as `createCrossDeserializer` does for JSON. Each payload of the session takes its bytes through `push`, which decodes them before it returns, so the payloads decode in the order their bytes arrive. Serialize them with one `refs` map, and push the bytes in the order the serializers produced them.
