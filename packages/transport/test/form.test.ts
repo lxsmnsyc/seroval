@@ -1,5 +1,6 @@
 import {
   SerovalDeserializationError,
+  SerovalError,
   SerovalPluginValidationError,
   createReference,
   toJSON,
@@ -200,7 +201,8 @@ describe('form data', () => {
       // oxlint-disable-next-line unicorn/no-thenable -- The test sends a thenable on purpose.
       then: createReference('transport-thenable-form', then),
     });
-    await expect(fromFormRequest(request)).rejects.toThrow(SerovalTransportError);
+    // seroval refuses the `then` method as it decodes.
+    await expect(fromFormRequest(request)).rejects.toThrow(SerovalError);
     expect(then).not.toHaveBeenCalled();
   });
 });

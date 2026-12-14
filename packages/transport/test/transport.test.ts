@@ -1,4 +1,4 @@
-import { createLiveStream, createReference } from 'seroval';
+import { SerovalError, createLiveStream, createReference } from 'seroval';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Message, Reader } from '../src';
 import {
@@ -706,6 +706,12 @@ describe('JS messages', () => {
 });
 
 describe('thenable values', () => {
+  // seroval refuses the `then` method as it decodes, and the reader fails
+  // the value that waited for it.
+  function isThenableRefusal(error: unknown): boolean {
+    return error instanceof SerovalTransportError || error instanceof SerovalError;
+  }
+
   // Each key holds a registered function under `then`, as a peer could send.
   function thenNode(id: string): unknown {
     return {
@@ -723,9 +729,9 @@ describe('thenable values', () => {
     const value = reader.get('0');
     expect(() => {
       reader.push([0, '0', thenNode('transport-thenable-json')]);
-    }).toThrow(SerovalTransportError);
+    }).toThrow(SerovalError);
     reader.end();
-    await expect(value).rejects.toBeInstanceOf(SerovalTransportError);
+    await expect(value).rejects.toSatisfy(isThenableRefusal);
     expect(then).not.toHaveBeenCalled();
   });
 
@@ -736,9 +742,9 @@ describe('thenable values', () => {
     const value = reader.get('0');
     expect(() => {
       reader.push([0, '0', thenNode('transport-thenable-shared')]);
-    }).toThrow(SerovalTransportError);
+    }).toThrow(SerovalError);
     reader.end();
-    await expect(value).rejects.toBeInstanceOf(SerovalTransportError);
+    await expect(value).rejects.toSatisfy(isThenableRefusal);
     expect(then).not.toHaveBeenCalled();
   });
 

@@ -65,6 +65,7 @@ import type { Validator } from '../validator';
 import type { BigIntTypedArrayValue, TypedArrayValue } from '../utils/typed-array';
 import { getTypedArrayConstructor } from '../utils/typed-array';
 import { isValidKey, isValidSymbol } from '../utils/valid-properties';
+import { isForeignThenable, isThenMethod, isThenable } from '../utils/thenable';
 
 const DEFAULT_MAX_BASE64_LENGTH = 1_000_000; // ~0.75MB decoded
 const MAX_BIGINT_LENGTH = 10_000;
@@ -219,15 +220,6 @@ function guardIndexedValue(ctx: BaseDeserializerContext, id: number): void {
   }
 }
 
-function isThennable(value: unknown): boolean {
-  return (
-    !!value &&
-    (typeof value === 'object' || typeof value === 'function') &&
-    'then' in value &&
-    typeof value.then === 'function'
-  );
-}
-
 const ignoreRejection = (): void => {};
 
 function assignIndexedValue<T>(ctx: DeserializerContext, id: number, value: T): T {
@@ -259,7 +251,12 @@ function deserializeKnownValue<T extends Record<string, unknown>, K extends keyo
 }
 
 function deserializeReference(ctx: DeserializerContext, node: SerovalReferenceNode): unknown {
-  return assignIndexedValue(ctx, node.i, getReference(deserializeString(node.s)));
+  const value = getReference(deserializeString(node.s));
+  // Awaiting a thenable calls its `then`.
+  if (isForeignThenable(value)) {
+    throw new SerovalMalformedNodeError(node);
+  }
+  return assignIndexedValue(ctx, node.i, value);
 }
 
 // A node's element list arrives from untrusted input. Without this check a
@@ -293,10 +290,16 @@ function deserializeArray(
 }
 
 function assignStringProperty(
+  node: SerovalNode,
   object: Record<string | symbol, unknown>,
   key: string,
   value: unknown,
 ): void {
+  // Checked on the decoded value, whatever node made it, so no node type can
+  // turn the object into a thenable.
+  if (isThenMethod(key, value)) {
+    throw new SerovalMalformedNodeError(node);
+  }
   if (isValidKey(key)) {
     object[key] = value;
   } else {
@@ -333,13 +336,13 @@ function assignProperty(
 ): void {
   if (typeof key === 'string') {
     validatePropertyValue(SYM_NONE, value);
-    assignStringProperty(object, deserializeString(key), deserialize(ctx, depth, value));
+    assignStringProperty(value, object, deserializeString(key), deserialize(ctx, depth, value));
   } else {
     const actual = deserialize(ctx, depth, key);
     switch (typeof actual) {
       case 'string':
         validatePropertyValue(SYM_NONE, value);
-        assignStringProperty(object, actual, deserialize(ctx, depth, value));
+        assignStringProperty(value, object, actual, deserialize(ctx, depth, value));
         break;
       case 'symbol':
         if (isValidSymbol(actual)) {
@@ -641,29 +644,30 @@ function deserializePlugin(
       const plugin = currentPlugins[i];
       if (plugin.tag === tag) {
         const checks = plugin.validate ? getPluginFieldChecks(node, plugin.validate) : undefined;
-        return assignIndexedValue(
-          ctx,
-          node.i,
-          plugin.deserialize(
-            node.s,
-            {
-              deserialize: (current) => {
-                const value = deserialize(ctx, depth, current);
-                if (checks) {
-                  for (const [fieldNode, field, check] of checks) {
-                    if (fieldNode === current && !check(value)) {
-                      throw new SerovalPluginValidationError(tag, field);
-                    }
+        const result: unknown = plugin.deserialize(
+          node.s,
+          {
+            deserialize: (current) => {
+              const value = deserialize(ctx, depth, current);
+              if (checks) {
+                for (const [fieldNode, field, check] of checks) {
+                  if (fieldNode === current && !check(value)) {
+                    throw new SerovalPluginValidationError(tag, field);
                   }
                 }
-                return value as never;
-              },
+              }
+              return value as never;
             },
-            {
-              id: node.i,
-            },
-          ),
+          },
+          {
+            id: node.i,
+          },
         );
+        // Awaiting a thenable calls its `then`.
+        if (isForeignThenable(result)) {
+          throw new SerovalMalformedNodeError(node);
+        }
+        return assignIndexedValue(ctx, node.i, result);
       }
     }
   }
@@ -918,7 +922,7 @@ function settlePromises(ctx: DeserializerContext): void {
   // property later in the same object. Check every value once the whole
   // tree is built, and settle none while one of them is a thenable.
   for (const settlement of settlements) {
-    if (isThennable(settlement.value)) {
+    if (isThenable(settlement.value)) {
       throw new SerovalMalformedNodeError(settlement.node);
     }
   }
