@@ -1,4 +1,9 @@
-import { SerovalPluginValidationError, createStream } from 'seroval';
+import {
+  SerovalDeserializationError,
+  SerovalMalformedNodeError,
+  SerovalPluginValidationError,
+  createStream,
+} from 'seroval';
 import * as binary from 'seroval/binary';
 import { describe, expect, it, vi } from 'vitest';
 import AbortSignalPlugin from '../../../web/abort-signal';
@@ -34,6 +39,13 @@ function forge(tag: string, data: unknown): { sentinel: object; plugin: AnyPlugi
     },
   };
   return { sentinel, plugin };
+}
+
+// The platform's own error reaches the caller as the cause of a seroval error,
+// as `fromJSON` reports it.
+function expectPlatformError(error: unknown, kind: ErrorConstructor): void {
+  expect(error).toBeInstanceOf(SerovalDeserializationError);
+  expect(error instanceof SerovalDeserializationError && error.cause).toBeInstanceOf(kind);
 }
 
 interface Delivery<T> {
@@ -74,7 +86,7 @@ describe('plugin binary hostile payloads', () => {
         [HeadersPlugin],
       );
       expect(result.ok).toBe(false);
-      expect(result.errors[0]).toBeInstanceOf(TypeError);
+      expectPlatformError(result.errors[0], TypeError);
     });
 
     it('refuses a header name carrying CRLF', async () => {
@@ -155,7 +167,7 @@ describe('plugin binary hostile payloads', () => {
         URLPlugin,
       ]);
       expect(result.ok).toBe(false);
-      expect(result.errors[0]).toBeInstanceOf(TypeError);
+      expectPlatformError(result.errors[0], TypeError);
     });
 
     it('rejects a non-string payload', async () => {
@@ -179,6 +191,15 @@ describe('plugin binary hostile payloads', () => {
       expect(result.value?.get('__proto__')).toBe('polluted');
       expect(({} as unknown as Record<string, unknown>).polluted).toBeUndefined();
     });
+    it('rejects a value that is not a string', async () => {
+      const result = await deliver<URLSearchParams>(
+        'seroval-plugins/web/URLSearchParams',
+        { value: [['a', 'b']] },
+        [URLSearchParamsPlugin],
+      );
+      expect(result.ok).toBe(false);
+      expect(result.errors[0]).toBeInstanceOf(SerovalPluginValidationError);
+    });
   });
 
   describe('FormData', () => {
@@ -191,6 +212,16 @@ describe('plugin binary hostile payloads', () => {
       expect(result.ok).toBe(true);
       expect(result.value?.get('__proto__')).toBe('polluted');
       expect(({} as unknown as Record<string, unknown>).polluted).toBeUndefined();
+    });
+
+    it('rejects an entry with more than two items', async () => {
+      const result = await deliver<FormData>(
+        'seroval-plugins/web/FormData',
+        { entries: [['key', 'value', 'extra']] },
+        [FormDataPlugin],
+      );
+      expect(result.ok).toBe(false);
+      expect(result.errors[0]).toBeInstanceOf(SerovalPluginValidationError);
     });
 
     it('rejects entries that are not pairs', async () => {
@@ -229,7 +260,7 @@ describe('plugin binary hostile payloads', () => {
         [ResponsePlugin],
       );
       expect(result.ok).toBe(false);
-      expect(result.errors[0]).toBeInstanceOf(RangeError);
+      expectPlatformError(result.errors[0], RangeError);
     });
 
     it('rejects a body on a null-body status', async () => {
@@ -283,7 +314,7 @@ describe('plugin binary hostile payloads', () => {
         [RequestPlugin],
       );
       expect(result.ok).toBe(false);
-      expect(result.errors[0]).toBeInstanceOf(TypeError);
+      expectPlatformError(result.errors[0], TypeError);
     });
 
     it('rejects an invalid method', async () => {
@@ -401,7 +432,7 @@ describe('plugin binary hostile payloads', () => {
         AbortSignalPlugin,
       ]);
       expect(result.ok).toBe(false);
-      expect(result.errors[0]).toBeInstanceOf(TypeError);
+      expect(result.errors[0]).toBeInstanceOf(SerovalMalformedNodeError);
     });
 
     it('rejects a controller that is not a thenable', async () => {
@@ -598,6 +629,54 @@ describe('plugin binary shared payloads', () => {
     expect(hasSharedError(errors)).toBe(true);
   });
 
+  it('refuses two Response values on one body', async () => {
+    const body = new ArrayBuffer(4);
+    const errors = await deliverShared(
+      ResponsePlugin.tag,
+      [
+        { body, options: {} },
+        { body, options: {} },
+      ],
+      [ResponsePlugin],
+    );
+    expect(hasSharedError(errors)).toBe(true);
+  });
+
+  it('refuses two Response values on one payload without headers', async () => {
+    const payload = { body: null, options: {} };
+    const errors = await deliverShared(ResponsePlugin.tag, [payload, payload], [ResponsePlugin]);
+    expect(hasSharedError(errors)).toBe(true);
+  });
+
+  it('refuses two Request values on one body', async () => {
+    const body = new ArrayBuffer(4);
+    const errors = await deliverShared(
+      RequestPlugin.tag,
+      [
+        { url: 'https://example.com', options: { method: 'POST', body } },
+        { url: 'https://example.com', options: { method: 'POST', body } },
+      ],
+      [RequestPlugin],
+    );
+    expect(hasSharedError(errors)).toBe(true);
+  });
+
+  it('refuses two FormData values on one entry list', async () => {
+    const entries = [['a', 'b']];
+    const errors = await deliverShared(
+      FormDataPlugin.tag,
+      [{ entries }, { entries }],
+      [FormDataPlugin],
+    );
+    expect(hasSharedError(errors)).toBe(true);
+  });
+
+  it('refuses two Headers values on one entry list', async () => {
+    const value = [['a', 'b']];
+    const errors = await deliverShared(HeadersPlugin.tag, [{ value }, { value }], [HeadersPlugin]);
+    expect(hasSharedError(errors)).toBe(true);
+  });
+
   it('still decodes separate Blob values', async () => {
     const errors = await deliverShared(
       BlobPlugin.tag,
@@ -660,4 +739,162 @@ describe('plugin binary serializer cleanup', () => {
       setTimeout(resolve, 10);
     });
   });
+});
+
+describe('plugin binary shared payloads name the plugin and field', () => {
+  const OPTIONS = (): FilePropertyBag => ({ type: '', lastModified: 0 });
+  const BLOB = (): unknown => BlobPlugin.binary.serialize(new Blob(['a']), SERIALIZE_CONTEXT);
+  const RESPONSE = (): unknown =>
+    ResponsePlugin.binary.serialize(new Response(null), SERIALIZE_CONTEXT);
+  const REQUEST = (): unknown =>
+    RequestPlugin.binary.serialize(new Request('https://example.com'), SERIALIZE_CONTEXT);
+  const buffer = new ArrayBuffer(4);
+  const bytes = Promise.resolve(buffer);
+  const stream = createStream<string>();
+  stream.next('a');
+  stream.return('b');
+  const entries = [['a', 'b']];
+  const headers = new Headers();
+
+  // One case for every `claim` and `copyEntries` call of a binary deserializer.
+  const CASES: [
+    name: string,
+    plugin: { tag: string },
+    payloads: () => [unknown, unknown],
+    others: AnyPlugin[],
+    field: string,
+  ][] = [
+    [
+      'Blob payload',
+      BlobPlugin,
+      () => {
+        const payload = BLOB();
+        return [payload, payload];
+      },
+      [],
+      'bytes',
+    ],
+    [
+      'Blob promise',
+      BlobPlugin,
+      () => [
+        { type: '', bytes },
+        { type: '', bytes },
+      ],
+      [],
+      'bytes',
+    ],
+    [
+      'Blob buffer',
+      BlobPlugin,
+      () => [
+        { type: '', bytes: Promise.resolve(buffer) },
+        { type: '', bytes: Promise.resolve(buffer) },
+      ],
+      [],
+      'bytes',
+    ],
+    [
+      'File promise',
+      FilePlugin,
+      () => [
+        { name: 'a', options: OPTIONS(), buffer: bytes },
+        { name: 'b', options: OPTIONS(), buffer: bytes },
+      ],
+      [],
+      'buffer',
+    ],
+    [
+      'File buffer',
+      FilePlugin,
+      () => [
+        { name: 'a', options: OPTIONS(), buffer: Promise.resolve(buffer) },
+        { name: 'b', options: OPTIONS(), buffer: Promise.resolve(buffer) },
+      ],
+      [],
+      'buffer',
+    ],
+    ['ReadableStream stream', ReadableStreamPlugin, () => [{ stream }, { stream }], [], 'stream'],
+    [
+      'Response payload',
+      ResponsePlugin,
+      () => {
+        const payload = RESPONSE();
+        return [payload, payload];
+      },
+      [HeadersPlugin],
+      'body',
+    ],
+    [
+      'Response body',
+      ResponsePlugin,
+      () => [
+        { body: buffer, options: {} },
+        { body: buffer, options: {} },
+      ],
+      [],
+      'body',
+    ],
+    [
+      'Response headers',
+      ResponsePlugin,
+      () => [
+        { body: null, options: { headers } },
+        { body: null, options: { headers } },
+      ],
+      [HeadersPlugin],
+      'headers',
+    ],
+    [
+      'Request payload',
+      RequestPlugin,
+      () => {
+        const payload = REQUEST();
+        return [payload, payload];
+      },
+      [HeadersPlugin],
+      'options',
+    ],
+    [
+      'Request body',
+      RequestPlugin,
+      () => [
+        { url: 'https://example.com', options: { body: buffer } },
+        { url: 'https://example.com', options: { body: buffer } },
+      ],
+      [],
+      'body',
+    ],
+    [
+      'Request headers',
+      RequestPlugin,
+      () => [
+        { url: 'https://example.com', options: { headers } },
+        { url: 'https://example.com', options: { headers } },
+      ],
+      [HeadersPlugin],
+      'headers',
+    ],
+    ['Headers entries', HeadersPlugin, () => [{ value: entries }, { value: entries }], [], 'value'],
+    ['FormData entries', FormDataPlugin, () => [{ entries }, { entries }], [], 'entries'],
+  ];
+
+  for (const [name, plugin, payloads, others, field] of CASES) {
+    it('names the plugin and field for shared ' + name, async () => {
+      const tag = plugin.tag;
+      const errors = await deliverShared(tag, payloads(), [plugin].concat(others));
+      let failure: SerovalPluginValidationError | undefined;
+      for (const error of errors) {
+        if (error instanceof SerovalPluginValidationError) {
+          failure = error;
+          break;
+        }
+      }
+      expect(failure).toBeDefined();
+      expect(failure?.code).toBe('SRV013');
+      expect(failure?.field).toBe(field);
+      expect(failure?.message).toContain(tag);
+      expect(failure?.message).toContain(field);
+    });
+  }
 });

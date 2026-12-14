@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as binary from '../../src/binary';
-import { SerovalAbortedError, createPlugin } from '../../src';
+import { SerovalAbortedError, SerovalDeserializationError, createPlugin } from '../../src';
 
 /** One event of a serializer: a chunk, the end, or a failure. */
 type Event = [index: number, chunk: Uint8Array | 'done' | 'error'];
@@ -304,8 +304,11 @@ describe('binary deserializer session', () => {
       events,
       1,
     );
-    await expect(payload.result).rejects.toBe(failure);
-    expect(onError).toHaveBeenCalledWith(failure);
+    // A plugin's own error is wrapped, with the original as its cause.
+    const wrapped: unknown = expect.objectContaining({ cause: failure });
+    await expect(payload.result).rejects.toBeInstanceOf(SerovalDeserializationError);
+    await expect(payload.result).rejects.toEqual(wrapped);
+    expect(onError).toHaveBeenCalledWith(wrapped);
 
     // A payload's own `onError` runs instead of the session's.
     const own = vi.fn();
@@ -318,8 +321,8 @@ describe('binary deserializer session', () => {
         other.push(chunk);
       }
     }
-    await expect(other.result).rejects.toBe(failure);
-    expect(own).toHaveBeenCalledWith(failure);
+    await expect(other.result).rejects.toEqual(wrapped);
+    expect(own).toHaveBeenCalledWith(wrapped);
     expect(onError).toHaveBeenCalledTimes(1);
   });
 

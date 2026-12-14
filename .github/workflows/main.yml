@@ -53,6 +53,9 @@ jobs:
         env:
           CI: true
 
+      - name: Type check
+        run: pnpm recursive run typecheck
+
       - name: Begin Tests
         run: pnpm recursive run test
         env:

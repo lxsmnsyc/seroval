@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`Temporal.Duration > crossSerialize > scoped > supports Temporal.Duration 1`] = `"($R=>$R[0]=Temporal.Duration.from("P1Y2M3DT4H5M6S"))($R["example"])"`;
-
-exports[`Temporal.Duration > crossSerialize > supports Temporal.Duration 1`] = `"$R[0]=Temporal.Duration.from("P1Y2M3DT4H5M6S")"`;
-
-exports[`Temporal.Duration > serialize > supports Temporal.Duration 1`] = `"Temporal.Duration.from("P1Y2M3DT4H5M6S")"`;

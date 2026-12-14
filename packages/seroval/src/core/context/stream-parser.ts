@@ -103,6 +103,11 @@ function createStreamParsePluginContext(
     onParse(node) {
       if (state.alive) {
         state.queue.push({ node, initial: false, accept: NIL, refs: ctx.base.refs.size });
+        // A plugin can parse outside every parse entry point. Replayed events
+        // it held back follow the node that holds them.
+        if (state.parsing === 0) {
+          flushDeferred(ctx);
+        }
         drainOutput(ctx);
       }
     },
@@ -178,35 +183,36 @@ function streamListener(
   id: number,
   subscription?: SynchronousSubscription,
 ): LiveStreamSink<unknown> & StreamListener<unknown> {
+  function handleEvent(
+    type: StreamEventType,
+    terminal: boolean,
+    value: unknown,
+    accept?: () => void,
+  ): unknown {
+    let failure: unknown = NIL;
+    if (ctx.state.alive) {
+      failure = parseEvent(ctx, depth, value, createStreamEventNode.bind(null, type, id), accept);
+    }
+    // A replay stream has no completion callback, so its terminal event
+    // ends the pending slot here; a live stream reports through `done`.
+    if (terminal && !accept) {
+      popPendingState(ctx);
+    }
+    return failure;
+  }
   const handle =
     (type: StreamEventType, terminal: boolean) =>
     (value: unknown, accept?: () => void): unknown => {
-      let failure: unknown = NIL;
-      if (ctx.state.alive) {
-        try {
-          failure = parseEvent(
-            ctx,
-            depth,
-            value,
-            createStreamEventNode.bind(null, type, id),
-            accept,
-          );
-        } catch (error) {
-          // on() can replay synchronously before it returns the unsubscribe.
-          // Defer reporting exceptions until that cleanup can be registered.
-          if (!subscription?.active) {
-            throw error;
-          }
-          subscription.failure ??= { value: error };
-          failure = error;
-        }
+      if (subscription?.active) {
+        // A replay runs inside the parse of the value that holds the stream.
+        // Parsing its events now would give them the ids of values the parent
+        // shares with them, and the parent record is written first.
+        ctx.state.deferred.push(() => {
+          handleEvent(type, terminal, value, accept);
+        });
+        return NIL;
       }
-      // A replay stream has no completion callback, so its terminal event
-      // ends the pending slot here; a live stream reports through `done`.
-      if (terminal && !accept) {
-        popPendingState(ctx);
-      }
-      return failure;
+      return handleEvent(type, terminal, value, accept);
     };
   return {
     next: handle(SerovalNodeType.StreamNext, false),
@@ -395,6 +401,7 @@ function createStreamParserState(options: StreamParserContextOptions): StreamPar
     head: 0,
     writing: false,
     inFlight: NIL,
+    deferred: [],
     reason: NIL,
     starting: false,
     onParse: options.onParse,
@@ -429,7 +436,29 @@ function pushPendingState(ctx: StreamParserContext): void {
 function popPendingState(ctx: StreamParserContext): void {
   if (ctx.state.alive) {
     ctx.state.pending--;
+    // A plugin that parsed an ended stream and never queued a node still
+    // owes the events the stream replayed.
+    if (ctx.state.parsing === 0) {
+      flushDeferred(ctx);
+    }
     checkStreamParse(ctx);
+  }
+}
+
+/**
+ * Parses the replayed events that were held back while their parent value was
+ * parsed. The list is taken out first, so an event that holds another replay
+ * stream collects its own held-back events, which its parse flushes in turn.
+ */
+function flushDeferred(ctx: StreamParserContext): void {
+  const state = ctx.state;
+  while (state.alive && state.deferred.length > 0) {
+    const list = state.deferred;
+    state.deferred = [];
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Running an event can stop the parser.
+    for (let i = 0, len = list.length; i < len && state.alive; i++) {
+      list[i]();
+    }
   }
 }
 
@@ -447,6 +476,10 @@ function parseEvent(
   accept: (() => void) | undefined,
 ): unknown {
   const state = ctx.state;
+  // Events held back for a parent that is not queued yet come before this one.
+  if (state.parsing === 0) {
+    flushDeferred(ctx);
+  }
   const record: OutputRecord = { node: NIL, initial: false, accept, refs: ctx.base.refs.size };
   let failure: { value: unknown } | undefined;
   state.queue.push(record);
@@ -462,8 +495,11 @@ function parseEvent(
     }
   }
   if (failure) {
+    // The parser stops, so the events other streams held back are dropped too.
+    state.deferred = [];
     stopStreamParse(ctx, 1, failure.value);
   } else {
+    flushDeferred(ctx);
     drainOutput(ctx);
   }
   return failure?.value;
@@ -576,6 +612,7 @@ function checkStreamParse(ctx: StreamParserContext): void {
   if (
     state.alive &&
     state.parsing === 0 &&
+    state.deferred.length === 0 &&
     state.pending <= 0 &&
     state.head === state.queue.length &&
     !state.writing
@@ -606,6 +643,7 @@ export function startStreamParse(ctx: StreamParserContext, current: unknown): vo
     if (failure) {
       // Nothing was emitted, so no id from this parse may stay.
       rollbackRefs(refs, size);
+      state.deferred = [];
       if (state.alive) {
         stopStreamParse(ctx, 1, failure.value);
       } else {
@@ -614,6 +652,7 @@ export function startStreamParse(ctx: StreamParserContext, current: unknown): vo
     } else if (parsed && state.alive) {
       // Events replayed during the parse are already queued. The root goes first.
       state.queue.unshift({ node: parsed, initial: true, accept: NIL, refs: size });
+      flushDeferred(ctx);
       drainOutput(ctx);
     }
   } finally {

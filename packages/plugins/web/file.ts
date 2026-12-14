@@ -105,11 +105,19 @@ const FilePlugin = /* @__PURE__ */ createPlugin<File, FileNode, FileBinaryData>(
       // them copy the same bytes, so each is claimed once.
       // `buffer` is checked to be a Promise, but what it resolves to is only
       // known here.
-      const buffer: unknown = await claim(claim(data).buffer);
+      const buffer: unknown = await claim(
+        claim(data, 'seroval-plugins/web/File', 'buffer').buffer,
+        'seroval-plugins/web/File',
+        'buffer',
+      );
       if (!(buffer instanceof ArrayBuffer)) {
         throw new SerovalPluginValidationError('seroval-plugins/web/File', 'buffer');
       }
-      return new File([claim(buffer)], data.name, copyFileOptions(data.options));
+      return new File(
+        [claim(buffer, 'seroval-plugins/web/File', 'buffer')],
+        data.name,
+        copyFileOptions(data.options),
+      );
     },
   },
 });

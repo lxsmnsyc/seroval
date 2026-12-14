@@ -156,6 +156,7 @@ export interface SerovalSetNode extends SerovalBaseNode {
   i: number;
   // Items in Set (as array)
   a: SerovalNode[];
+  o: SerovalObjectFlags;
 }
 
 export interface SerovalMapNode extends SerovalBaseNode {
@@ -164,6 +165,7 @@ export interface SerovalMapNode extends SerovalBaseNode {
   // key/value pairs
   e: SerovalMapRecordNode;
   f: SerovalNodeWithID;
+  o: SerovalObjectFlags;
 }
 
 export interface SerovalArrayNode extends SerovalBaseNode {

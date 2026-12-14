@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`Temporal.ZonedDateTime > crossSerialize > scoped > supports Temporal.ZonedDateTime 1`] = `"($R=>$R[0]=Temporal.ZonedDateTime.from("2012-03-04T12:34:56.789-05:00[America/New_York]"))($R["example"])"`;
-
-exports[`Temporal.ZonedDateTime > crossSerialize > supports Temporal.ZonedDateTime 1`] = `"$R[0]=Temporal.ZonedDateTime.from("2012-03-04T12:34:56.789-05:00[America/New_York]")"`;
-
-exports[`Temporal.ZonedDateTime > serialize > supports Temporal.ZonedDateTime 1`] = `"Temporal.ZonedDateTime.from("2012-03-04T12:34:56.789-05:00[America/New_York]")"`;

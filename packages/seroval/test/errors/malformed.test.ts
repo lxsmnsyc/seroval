@@ -34,7 +34,7 @@ const VALIDATED = createPlugin({
   test: () => false,
   parse: {},
   serialize: () => '',
-  validate: { a: () => true },
+  validate: { a: (_value: unknown): _value is unknown => true },
   deserialize: () => 1,
 });
 

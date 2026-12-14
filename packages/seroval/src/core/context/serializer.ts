@@ -71,6 +71,7 @@ const enum AssignmentType {
   Set = 2,
   Delete = 3,
   Define = 4,
+  Call = 5,
 }
 
 interface IndexAssignment {
@@ -111,13 +112,22 @@ interface DefineAssignment {
   v: undefined;
 }
 
+// Calls a stream method once the value it passes is built. `k` is the method.
+interface CallAssignment {
+  t: AssignmentType.Call;
+  s: string;
+  k: string;
+  v: string;
+}
+
 // Array of assignments to be done (used for recursion)
 type Assignment =
   | IndexAssignment
   | AddAssignment
   | SetAssignment
   | DeleteAssignment
-  | DefineAssignment;
+  | DefineAssignment
+  | CallAssignment;
 
 const enum KeyKind {
   // Needs a quoted string: `"a-b":` and `["a-b"]`
@@ -144,6 +154,8 @@ function getAssignmentExpression(assignment: Assignment): string {
       return assignment.s + '.add(' + assignment.v + ')';
     case AssignmentType.Delete:
       return assignment.s + '.delete(' + assignment.k + ')';
+    case AssignmentType.Call:
+      return assignment.s + '.' + assignment.k + '(' + assignment.v + ')';
     case AssignmentType.Define:
       return (
         'Object.defineProperty(' +
@@ -630,7 +642,25 @@ function serializeArray(ctx: SerializerContext, node: SerovalArrayNode): string 
     pushObjectFlag(ctx, node.o, node.i);
     return '[' + values + (isHoley ? ',]' : ']');
   }
+  pushObjectFlag(ctx, node.o, node.i);
   return '[]';
+}
+
+/**
+ * Finds the last key that is created where the object is created. A string
+ * key whose value is a parent is assigned later, and a key before the last
+ * held key needs a placeholder to keep its place.
+ */
+function findLastHeldKey(
+  ctx: BaseSerializerContext,
+  keys: SerovalObjectRecordKey[],
+  values: SerovalNode[],
+): number {
+  let last = keys.length - 1;
+  while (last > 0 && typeof keys[last] === 'string' && isIndexedValueInStack(ctx, values[last])) {
+    last--;
+  }
+  return last;
 }
 
 function serializeProperty(
@@ -638,22 +668,29 @@ function serializeProperty(
   source: SerovalNodeWithProperties,
   key: SerovalObjectRecordKey,
   val: SerovalNode,
+  hasLaterKey: boolean,
 ): string {
   if (typeof key === 'string') {
     const kind = getKeyKind(key);
+    let serializedKey: string;
+    if (key === '__proto__') {
+      // `__proto__` as an identifier or string key in an object literal is the
+      // prototype setter, not an own property; use a computed key so the
+      // round-trip preserves it as an actual own property.
+      serializedKey = '["' + key + '"]';
+    } else {
+      serializedKey = kind === KeyKind.Quoted ? '"' + key + '"' : key;
+    }
     if (isIndexedValueInStack(ctx.base, val)) {
       const refParam = getRefParam(ctx, (val as SerovalIndexedValueNode).i);
       markSerializerRef(ctx.base, source.i);
       createKeyAssign(ctx, source.i, kind, key, refParam);
-      return '';
+      // A key that stays in the literal comes after this one, so the literal
+      // creates this key with a placeholder to keep its place. The assignment
+      // sets the real value.
+      return hasLaterKey ? serializedKey + ':0' : '';
     }
-    if (key !== '__proto__') {
-      return (kind === KeyKind.Quoted ? '"' + key + '"' : key) + ':' + serialize(ctx, val);
-    }
-    // `__proto__` as an identifier or string key in an object literal is the
-    // prototype setter, not an own property; use a computed key so the
-    // round-trip preserves it as an actual own property.
-    return '["' + key + '"]:' + serialize(ctx, val);
+    return serializedKey + ':' + serialize(ctx, val);
   }
   return '[' + serialize(ctx, key) + ']:' + serialize(ctx, val);
 }
@@ -668,9 +705,10 @@ function serializeProperties(
   if (len > 0) {
     const values = record.v;
     ctx.base.stack.push(source.i);
-    let result = serializeProperty(ctx, source, keys[0], values[0]);
+    const last = findLastHeldKey(ctx.base, keys, values);
+    let result = serializeProperty(ctx, source, keys[0], values[0], last > 0);
     for (let i = 1, item: string; i < len; i++) {
-      item = serializeProperty(ctx, source, keys[i], values[i]);
+      item = serializeProperty(ctx, source, keys[i], values[i], i < last);
       result += (item && result && ',') + item;
     }
     ctx.base.stack.pop();
@@ -703,16 +741,26 @@ function serializeStringKeyAssignment(
   mainAssignments: Assignment[],
   key: string,
   value: SerovalNode,
+  hasLaterKey: boolean,
 ): void {
   const base = ctx.base;
   const serialized = serialize(ctx, value);
   const parentAssignment = base.assignments;
+  const kind = getKeyKind(key);
   // A value that references a parent must wait for the parent to exist,
   // so it stays in the outer assignment list.
-  if (!isIndexedValueInStack(base, value)) {
+  if (isIndexedValueInStack(base, value)) {
+    if (hasLaterKey) {
+      // The key is created with a placeholder in its place, so it keeps its
+      // place among the keys that the main list creates after it.
+      base.assignments = mainAssignments;
+      createKeyAssign(ctx, source.i, kind, key, '0');
+      base.assignments = parentAssignment;
+    }
+  } else {
     base.assignments = mainAssignments;
   }
-  createKeyAssign(ctx, source.i, getKeyKind(key), key, serialized);
+  createKeyAssign(ctx, source.i, kind, key, serialized);
   base.assignments = parentAssignment;
 }
 
@@ -736,9 +784,10 @@ function serializeAssignment(
   mainAssignments: Assignment[],
   key: SerovalObjectRecordKey,
   value: SerovalNode,
+  hasLaterKey: boolean,
 ): void {
   if (typeof key === 'string') {
-    serializeStringKeyAssignment(ctx, source, mainAssignments, key, value);
+    serializeStringKeyAssignment(ctx, source, mainAssignments, key, value, hasLaterKey);
   } else {
     const base = ctx.base;
     const parent = base.stack;
@@ -763,8 +812,9 @@ function serializeAssignments(
     const mainAssignments: Assignment[] = [];
     const values = node.v;
     ctx.base.stack.push(source.i);
+    const last = findLastHeldKey(ctx.base, keys, values);
     for (let i = 0; i < len; i++) {
-      serializeAssignment(ctx, source, mainAssignments, keys[i], values[i]);
+      serializeAssignment(ctx, source, mainAssignments, keys[i], values[i], i < last);
     }
     ctx.base.stack.pop();
     // These assignments hold the serialized values themselves, not references.
@@ -836,26 +886,64 @@ function serializeRegExp(ctx: SerializerContext, node: SerovalRegExpNode): strin
   throw new SerovalUnsupportedNodeError(node, 'RegExp is not enabled');
 }
 
-function serializeSetItem(ctx: SerializerContext, id: number, item: SerovalNode): string {
+/**
+ * Checks if the node needs to be created in place. It, or a node inside it, is
+ * read from more than one place, and those places may run before an
+ * assignment does.
+ */
+function isSharedCreation(base: BaseSerializerContext, node: SerovalNode): boolean {
+  return node.t !== SerovalNodeType.IndexedValue && node.i != null && hasMarkedNode(base, node);
+}
+
+function serializeSetItem(
+  ctx: SerializerContext,
+  id: number,
+  item: SerovalNode,
+  deferred: boolean,
+): string {
   const base = ctx.base;
   if (isIndexedValueInStack(base, item)) {
     markSerializerRef(base, id);
     createAddAssignment(ctx, id, getRefParam(ctx, (item as SerovalIndexedValueNode).i));
     return '';
   }
-  return serialize(ctx, item);
+  if (!deferred) {
+    return serialize(ctx, item);
+  }
+  markSerializerRef(base, id);
+  if (isSharedCreation(base, item)) {
+    // The item is created in the constructor array, where the places that
+    // share it can read it. It is removed from there and added again, so it
+    // takes its place after the entries that came before it.
+    markSerializerRef(base, item.i!);
+    const serialized = serialize(ctx, item);
+    createDeleteAssignment(ctx, id, getRefParam(ctx, item.i!));
+    createAddAssignment(ctx, id, getRefParam(ctx, item.i!));
+    return serialized;
+  }
+  // Reset the stack, as the item is no longer part of the expression tree
+  const parent = base.stack;
+  base.stack = [];
+  createAddAssignment(ctx, id, serialize(ctx, item));
+  base.stack = parent;
+  return '';
 }
 
 function serializeSet(ctx: SerializerContext, node: SerovalSetNode): string {
+  pushObjectFlag(ctx, node.o, node.i);
   let serialized = SET_CONSTRUCTOR;
   const items = node.a;
   const size = items.length;
   const id = node.i;
   if (size > 0) {
+    // Once an item is deferred, the items after it are deferred too
+    let deferred = false;
     ctx.base.stack.push(id);
-    let result = serializeSetItem(ctx, id, items[0]);
+    let result = serializeSetItem(ctx, id, items[0], deferred);
+    deferred = isIndexedValueInStack(ctx.base, items[0]);
     for (let i = 1, item: string; i < size; i++) {
-      item = serializeSetItem(ctx, id, items[i]);
+      item = serializeSetItem(ctx, id, items[i], deferred);
+      deferred ||= isIndexedValueInStack(ctx.base, items[i]);
       result += (item && result && ',') + item;
     }
     ctx.base.stack.pop();
@@ -872,6 +960,7 @@ function serializeMapEntry(
   key: SerovalNode,
   val: SerovalNode,
   getSentinel: () => string,
+  deferred: boolean,
 ): string {
   const base = ctx.base;
   if (isIndexedValueInStack(base, key)) {
@@ -929,11 +1018,45 @@ function serializeMapEntry(
     base.stack = parent;
     return '';
   }
+  if (deferred) {
+    // An earlier entry moved to an assignment, so this one moves after it
+    markSerializerRef(base, id);
+    const keyShared = isSharedCreation(base, key);
+    const valShared = isSharedCreation(base, val);
+    // Parts that are shared are created in place, and the rest where the
+    // assignment runs
+    let created = '';
+    let keyText: string | undefined;
+    let valText: string | undefined;
+    if (keyShared) {
+      markSerializerRef(base, key.i!);
+      created += serialize(ctx, key);
+      keyText = getRefParam(ctx, key.i!);
+    }
+    if (valShared) {
+      markSerializerRef(base, val.i!);
+      created += (created && ',') + serialize(ctx, val);
+      valText = getRefParam(ctx, val.i!);
+    }
+    const parent = base.stack;
+    base.stack = [];
+    keyText ??= serialize(ctx, key);
+    valText ??= serialize(ctx, val);
+    base.stack = parent;
+    createSetAssignment(ctx, id, keyText, valText);
+    if (created) {
+      const sentinel = getSentinel();
+      createDeleteAssignment(ctx, id, sentinel);
+      return '(' + created + ',[' + sentinel + ',' + sentinel + '])';
+    }
+    return '';
+  }
 
   return '[' + serialize(ctx, key) + ',' + serialize(ctx, val) + ']';
 }
 
 function serializeMap(ctx: SerializerContext, node: SerovalMapNode): string {
+  pushObjectFlag(ctx, node.o, node.i);
   let serialized = MAP_CONSTRUCTOR;
   const keys = node.e.k;
   const size = keys.length;
@@ -954,10 +1077,14 @@ function serializeMap(ctx: SerializerContext, node: SerovalMapNode): string {
   const base = ctx.base;
   if (size > 0) {
     const vals = node.e.v;
+    // Once an entry is deferred, the entries after it are deferred too
+    let deferred = false;
     base.stack.push(id);
-    let result = serializeMapEntry(ctx, id, keys[0], vals[0], getSentinel);
+    let result = serializeMapEntry(ctx, id, keys[0], vals[0], getSentinel, deferred);
+    deferred = isIndexedValueInStack(base, keys[0]) || isIndexedValueInStack(base, vals[0]);
     for (let i = 1, item: string; i < size; i++) {
-      item = serializeMapEntry(ctx, id, keys[i], vals[i], getSentinel);
+      item = serializeMapEntry(ctx, id, keys[i], vals[i], getSentinel, deferred);
+      deferred ||= isIndexedValueInStack(base, keys[i]) || isIndexedValueInStack(base, vals[i]);
       result += (item && result && ',') + item;
     }
     base.stack.pop();
@@ -995,13 +1122,19 @@ function serializeView(
   } else {
     construct = TYPED_ARRAY_CONSTRUCTOR_STRING[node.s];
   }
-  return 'new ' + construct + '(' + serialize(ctx, node.f) + ',' +
+  return (
+    'new ' +
+    construct +
+    '(' +
+    serialize(ctx, node.f) +
+    ',' +
     // oxlint-disable-next-line no-unnecessary-type-conversion -- `compileJSON` nodes can hold any value here.
     +node.b +
     ',' +
     // oxlint-disable-next-line no-unnecessary-type-conversion -- Same as above.
     +node.l +
-    ')';
+    ')'
+  );
 }
 
 function serializeAggregateError(ctx: SerializerContext, node: SerovalAggregateErrorNode): string {
@@ -1023,6 +1156,16 @@ function serializeError(ctx: SerializerContext, node: SerovalErrorNode): string 
   );
 }
 
+// A rejected promise nobody reads would cause an unhandled rejection, which
+// stops a Node process by default. The wrapper marks the promise as handled and
+// returns the same promise, so code that awaits it still gets the rejection.
+// The handler is a no-op function: `Object` would return a reason that has a
+// `then`, and the derived promise would adopt it.
+function wrapHandled(promise: string): string {
+  const noop = createEffectfulFunction([], '');
+  return '(' + createFunction(['p'], '(p.catch(' + noop + '),p)') + ')(' + promise + ')';
+}
+
 function serializePromise(ctx: SerializerContext, node: SerovalPromiseNode): string {
   let serialized: string;
   // Check if resolved value is a parent expression
@@ -1036,17 +1179,20 @@ function serializePromise(ctx: SerializerContext, node: SerovalPromiseNode): str
     // the Promise evaluates after the parent
     // has initialized
     const ref = getRefParam(ctx, (fulfilled as SerovalIndexedValueNode).i);
-    serialized =
-      promiseConstructor +
-      (node.s
-        ? '().then(' + createFunction([], ref) + ')'
-        : '().catch(' + createEffectfulFunction([], 'throw ' + ref) + ')');
+    serialized = node.s
+      ? promiseConstructor + '().then(' + createFunction([], ref) + ')'
+      : wrapHandled(
+          promiseConstructor + '().catch(' + createEffectfulFunction([], 'throw ' + ref) + ')',
+        );
   } else {
     base.stack.push(id);
     const result = serialize(ctx, fulfilled);
     base.stack.pop();
     // just inline the value/reference here
     serialized = promiseConstructor + '(' + result + ')';
+    if (!node.s) {
+      serialized = wrapHandled(serialized);
+    }
   }
   return serialized;
 }
@@ -1186,15 +1332,89 @@ function serializeStreamConstructor(
     node.i,
     getConstructor(ctx, node.f) + (node.l === 1 ? '(1)' : '()'),
   );
-  const len = node.a.length;
-  if (len) {
-    let values = serialize(ctx, node.a[0]);
-    for (let i = 1; i < len; i++) {
-      values += ',' + serialize(ctx, node.a[i]);
+  const items = node.a;
+  let values = '';
+  // A call that passes a value still being built, such as the object that
+  // holds the stream, runs once that value is done. Every later call waits
+  // too, so the stream gets its items in order.
+  let deferred = false;
+  for (const item of items) {
+    const call = isStreamCallNode(item) ? item : NIL;
+    if (call && !deferred && isIndexedValueInStack(ctx.base, call.f)) {
+      deferred = true;
+      markSerializerRef(ctx.base, node.i);
     }
+    const inline = call && deferred ? deferStreamCall(ctx, call) : serialize(ctx, item);
+    if (inline) {
+      values += (values ? ',' : '') + inline;
+    }
+  }
+  if (values) {
     return '(' + result + ',' + values + ',' + getRefParam(ctx, node.i) + ')';
   }
   return result;
+}
+
+type SerovalStreamCallNode =
+  | SerovalStreamNextNode
+  | SerovalStreamThrowNode
+  | SerovalStreamReturnNode;
+
+function isStreamCallNode(node: SerovalNode): node is SerovalStreamCallNode {
+  return (
+    node.t === SerovalNodeType.StreamNext ||
+    node.t === SerovalNodeType.StreamThrow ||
+    node.t === SerovalNodeType.StreamReturn
+  );
+}
+
+function getStreamMethod(node: SerovalStreamCallNode): string {
+  switch (node.t) {
+    case SerovalNodeType.StreamThrow:
+      return 'throw';
+    case SerovalNodeType.StreamReturn:
+      return 'return';
+    default:
+      return 'next';
+  }
+}
+
+// Queues a stream call to run after the values being built are done. Returns
+// what must still run in place, or an empty string.
+function deferStreamCall(ctx: SerializerContext, node: SerovalStreamCallNode): string {
+  const base = ctx.base;
+  const value = node.f;
+  const call: CallAssignment = {
+    t: AssignmentType.Call,
+    s: getRefParam(ctx, node.i),
+    k: getStreamMethod(node),
+    v: '',
+  };
+  if (value.t === SerovalNodeType.IndexedValue && base.stack.includes(value.i)) {
+    call.v = getRefParam(ctx, value.i);
+    base.assignments.push(call);
+    return '';
+  }
+  // A value that other places read is created in place, because they may
+  // run before the call does. The call passes its reference.
+  const id = value.i;
+  if (id != null && isSharedCreation(base, value)) {
+    markSerializerRef(base, id);
+    const created = serialize(ctx, value);
+    call.v = getRefParam(ctx, id);
+    base.assignments.push(call);
+    return created;
+  }
+  // Queue the call before its value is serialized: the value can queue
+  // assignments of its own, and those must run after the call creates it.
+  // The value runs after every value now being built is done, so none of
+  // them counts as unfinished for it: serialize it with an empty stack.
+  base.assignments.push(call);
+  const parent = base.stack;
+  base.stack = [];
+  call.v = serialize(ctx, value);
+  base.stack = parent;
+  return '';
 }
 
 function serializeStreamCall(

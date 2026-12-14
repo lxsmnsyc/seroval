@@ -62,11 +62,15 @@ const BlobPlugin = /* @__PURE__ */ createPlugin<Blob, BlobNode, BlobBinaryData>(
       // them copy the same bytes, so each is claimed once.
       // `bytes` is checked to be a Promise, but what it resolves to is only
       // known here.
-      const bytes: unknown = await claim(claim(data).bytes);
+      const bytes: unknown = await claim(
+        claim(data, 'seroval-plugins/web/Blob', 'bytes').bytes,
+        'seroval-plugins/web/Blob',
+        'bytes',
+      );
       if (!(bytes instanceof ArrayBuffer)) {
         throw new SerovalPluginValidationError('seroval-plugins/web/Blob', 'bytes');
       }
-      return new Blob([claim(bytes)], {
+      return new Blob([claim(bytes, 'seroval-plugins/web/Blob', 'bytes')], {
         type: data.type,
       });
     },

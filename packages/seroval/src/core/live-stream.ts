@@ -77,7 +77,8 @@ export function isLiveStream<T>(value: unknown): value is LiveStream<T> {
  * because bundlers cannot drop an unexported top-level class.
  */
 export class LiveStream<T> {
-  private readonly [BRAND] = true;
+  // Protected only so noUnusedLocals accepts a brand read through a cast in isLiveStream.
+  protected readonly [BRAND] = true;
   private pending: PendingEvent<T> | undefined;
   private waiting: PendingRead<T> | undefined;
   private consumed = false;

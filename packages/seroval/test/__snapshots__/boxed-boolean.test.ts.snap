@@ -1,9 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`boxed boolean > crossSerialize > scoped > supports boolean 1`] = `"($R=>$R[0]=Object(!0))($R["example"])"`;
-
-exports[`boxed boolean > crossSerialize > scoped > supports boolean 2`] = `"($R=>$R[0]=Object(!1))($R["example"])"`;
-
-exports[`boxed boolean > crossSerialize > supports boolean 1`] = `"$R[0]=Object(!0)"`;
-
-exports[`boxed boolean > crossSerialize > supports boolean 2`] = `"$R[0]=Object(!1)"`;

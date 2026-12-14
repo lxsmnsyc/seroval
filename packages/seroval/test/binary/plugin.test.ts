@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as binary from '../../src/binary';
 import {
   type PluginWithBinaryMode,
+  SerovalDeserializationError,
   type SerovalNode,
   SerovalPluginValidationError,
   type Stream,
@@ -23,27 +24,27 @@ interface VectorData {
   y: number;
 }
 
-const VectorPlugin = createPlugin<Vector, SerovalNode, VectorData>({
+const VectorPlugin = createPlugin<Vector, { s: SerovalNode }, VectorData>({
   tag: 'Vector',
   test(value) {
     return value instanceof Vector;
   },
   parse: {
     sync(value, ctx) {
-      return ctx.parse([value.x, value.y]);
+      return { s: ctx.parse([value.x, value.y]) };
     },
     async async(value, ctx) {
-      return await ctx.parse([value.x, value.y]);
+      return { s: await ctx.parse([value.x, value.y]) };
     },
     stream(value, ctx) {
-      return ctx.parse([value.x, value.y]);
+      return { s: ctx.parse([value.x, value.y]) };
     },
   },
   serialize(node, ctx) {
-    return `new Vector(${ctx.serialize(node)})`;
+    return `new Vector(${ctx.serialize(node.s)})`;
   },
   deserialize(node, ctx) {
-    const [x, y] = ctx.deserialize(node) as [number, number];
+    const [x, y] = ctx.deserialize(node.s) as [number, number];
     return new Vector(x, y);
   },
   binary: {
@@ -88,7 +89,7 @@ describe('binary Plugin', () => {
   });
 
   it('supports asynchronous plugin deserialization', async () => {
-    const AsyncVectorPlugin = createPlugin<Vector, SerovalNode, VectorData>({
+    const AsyncVectorPlugin = createPlugin<Vector, { s: SerovalNode }, VectorData>({
       ...VectorPlugin,
       binary: {
         serialize: VectorPlugin.binary.serialize,
@@ -110,7 +111,7 @@ describe('binary Plugin', () => {
     // A plugin whose value only exists after a Promise node settles is the
     // sharpest test of "the root is handed over complete": every container in
     // between has to wait, at any depth and whatever its kind.
-    const SlowVectorPlugin = createPlugin<Vector, SerovalNode, VectorData>({
+    const SlowVectorPlugin = createPlugin<Vector, { s: SerovalNode }, VectorData>({
       ...VectorPlugin,
       binary: {
         serialize(value) {
@@ -215,11 +216,11 @@ describe('binary Plugin', () => {
       class Envelope {
         constructor(public inner: Vector) {}
       }
-      const OuterPlugin = createPlugin<Envelope, SerovalNode, { inner: Vector }>({
+      const OuterPlugin = createPlugin<Envelope, { s: SerovalNode }, { inner: Vector }>({
         tag: 'Outer',
         test: (value) => value instanceof Envelope,
-        parse: { sync: (value, ctx) => ctx.parse(value.inner) },
-        serialize: (node, ctx) => ctx.serialize(node),
+        parse: { sync: (value, ctx) => ({ s: ctx.parse(value.inner) }) },
+        serialize: (node, ctx) => ctx.serialize(node.s),
         deserialize: () => new Envelope(new Vector(0, 0)),
         binary: {
           serialize: (value) => ({ inner: value.inner }),
@@ -244,11 +245,11 @@ describe('binary Plugin', () => {
       class Node {
         marker = 'node';
       }
-      const SelfPlugin = createPlugin<Node, SerovalNode, { self: Node }>({
+      const SelfPlugin = createPlugin<Node, { s: SerovalNode }, { self: Node }>({
         tag: 'Self',
         test: (value) => value instanceof Node,
-        parse: { sync: (value, ctx) => ctx.parse(value.marker) },
-        serialize: (node, ctx) => ctx.serialize(node),
+        parse: { sync: (value, ctx) => ({ s: ctx.parse(value.marker) }) },
+        serialize: (node, ctx) => ctx.serialize(node.s),
         deserialize: () => new Node(),
         binary: {
           serialize: (value) => ({ self: value }),
@@ -279,14 +280,17 @@ describe('binary Plugin', () => {
 
   it('runs cleanups once serialization is done', async () => {
     const cleanup = vi.fn();
-    const CleanupPlugin = createPlugin<Vector, SerovalNode, VectorData>({
+    const CleanupPlugin = createPlugin<Vector, { s: SerovalNode }, VectorData>({
       ...VectorPlugin,
       binary: {
         serialize(value, ctx) {
-          ctx.addCleanup(cleanup);
+          ctx.addCleanup(() => {
+            cleanup();
+          });
           return { x: value.x, y: value.y };
         },
-        deserialize: VectorPlugin.binary.deserialize,
+        deserialize: (data: VectorData): Vector | Promise<Vector> =>
+          VectorPlugin.binary.deserialize(data),
       },
     });
 
@@ -406,6 +410,115 @@ describe('binary Plugin validate', () => {
     const result = await decode(NumberPlugin);
     expect(result.ok).toBe(false);
     expect(result.error).toMatchObject({ field: 'x' });
+  });
+});
+
+describe('binary Plugin deserialize that throws', () => {
+  const isVector = (value: unknown): boolean => value instanceof Vector;
+  const cause = new TypeError('Invalid URL');
+
+  async function decodeThrowing(
+    // oxlint-disable-next-line no-explicit-any -- Plugin is invariant, so any is needed to hold every plugin.
+    plugin: PluginWithBinaryMode<any, any, any>,
+    place: (vector: Vector) => unknown = (vector) => vector,
+  ): Promise<unknown> {
+    const handle = startSerialize(place(new Vector(1, 2)), { plugins: [plugin] });
+    handle.done.catch(() => undefined);
+    const reported: unknown[] = [];
+    try {
+      const { value } = await binary.deserialize<unknown>({
+        read: async () => await handle.transport.read(),
+        plugins: [plugin],
+        onError(error) {
+          reported.push(error);
+        },
+      });
+      // A value inside a promise only fails once it is awaited.
+      await value;
+    } catch (error) {
+      return error;
+    }
+    // A value in an array fails after the root is handed over.
+    return reported[0];
+  }
+
+  it('wraps a platform error, as fromJSON does', async () => {
+    const plugin = createBinaryPlugin<Vector, VectorData>('Vector', isVector, {
+      serialize: (value) => ({ x: value.x, y: value.y }),
+      deserialize() {
+        throw cause;
+      },
+    });
+    const error = await decodeThrowing(plugin);
+    expect(error).toBeInstanceOf(SerovalDeserializationError);
+    expect(error).toMatchObject({ cause });
+  });
+
+  it('wraps a platform error of an async deserialize', async () => {
+    const plugin = createBinaryPlugin<Vector, VectorData>('Vector', isVector, {
+      serialize: (value) => ({ x: value.x, y: value.y }),
+      // oxlint-disable-next-line typescript/require-await -- The rejection is the point.
+      async deserialize() {
+        throw cause;
+      },
+    });
+    const error = await decodeThrowing(plugin);
+    expect(error).toBeInstanceOf(SerovalDeserializationError);
+    expect(error).toMatchObject({ cause });
+  });
+
+  const PLACES: [string, (vector: Vector) => unknown][] = [
+    ['at the root', (vector) => vector],
+    ['in a promise', async (vector) => await Promise.resolve(vector)],
+    ['in an array', (vector) => [vector]],
+  ];
+
+  describe.each(PLACES)('%s', (_, place) => {
+    it.each([
+      ['a string', 'boom'],
+      ['undefined', undefined],
+      ['null', null],
+    ])('wraps %s that is thrown', async (__, thrown) => {
+      const plugin = createBinaryPlugin<Vector, VectorData>('Vector', isVector, {
+        serialize: (value) => ({ x: value.x, y: value.y }),
+        deserialize() {
+          // oxlint-disable-next-line only-throw-error -- A plugin may throw any value.
+          throw thrown;
+        },
+      });
+      const error = await decodeThrowing(plugin, place);
+      expect(error).toBeInstanceOf(SerovalDeserializationError);
+      expect(error).toMatchObject({ cause: thrown });
+    });
+
+    it('never calls the then of a thenable that is thrown', async () => {
+      const then = vi.fn(() => {
+        throw new Error('then called');
+      });
+      // oxlint-disable-next-line unicorn/no-thenable -- The thenable is the input.
+      const thenable = { then };
+      const plugin = createBinaryPlugin<Vector, VectorData>('Vector', isVector, {
+        serialize: (value) => ({ x: value.x, y: value.y }),
+        deserialize() {
+          // oxlint-disable-next-line only-throw-error -- A plugin may throw any value.
+          throw thenable;
+        },
+      });
+      const error = await decodeThrowing(plugin, place);
+      expect(error).toBeInstanceOf(SerovalDeserializationError);
+      expect(then).not.toHaveBeenCalled();
+    });
+  });
+
+  it('keeps an error of seroval as it is', async () => {
+    const own = new SerovalPluginValidationError('Vector', 'x');
+    const plugin = createBinaryPlugin<Vector, VectorData>('Vector', isVector, {
+      serialize: (value) => ({ x: value.x, y: value.y }),
+      deserialize() {
+        throw own;
+      },
+    });
+    expect(await decodeThrowing(plugin)).toBe(own);
   });
 });
 

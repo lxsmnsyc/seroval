@@ -7,7 +7,7 @@
     "importHelpers": true,
     "declaration": true,
     "sourceMap": true,
-    "rootDir": "./",
+    "rootDir": "../",
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,

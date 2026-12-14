@@ -92,7 +92,7 @@ describe.each(MODES)('error paths (%s)', (mode) => {
 
   it('marks the key or the value of a map entry', async () => {
     const key = await capture(mode, {
-      m: new Map([
+      m: new Map<unknown, number>([
         [1, 2],
         [new WeakMap(), 1],
       ]),
@@ -158,7 +158,7 @@ describe.each(MODES)('error paths (%s)', (mode) => {
       readonly tag = 'bad';
     }
     const cause = new Error('plugin bug');
-    const BadPlugin = createPlugin<Bad, null>({
+    const BadPlugin = createPlugin<Bad, Record<string, never>>({
       tag: 'test-bad',
       test: (value) => value instanceof Bad,
       parse: {

@@ -131,7 +131,9 @@ const FormDataPlugin = /* @__PURE__ */ createPlugin<FormData, FormDataNode, Form
     },
     validate: { entries: isFormDataInit },
     deserialize(data) {
-      return FORM_DATA_FACTORY_CONSTRUCTOR(copyEntries(data.entries));
+      return FORM_DATA_FACTORY_CONSTRUCTOR(
+        copyEntries(data.entries, 'seroval-plugins/web/FormData', 'entries'),
+      );
     },
   },
 });

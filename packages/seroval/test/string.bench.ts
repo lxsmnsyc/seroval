@@ -1,4 +1,4 @@
-import { bench, describe } from 'vitest';
+import { test } from 'vitest';
 import { serialize, toJSON } from '../src';
 
 const record = JSON.stringify({ id: 1, text: 'a"b\\c\n', active: true });
@@ -17,13 +17,20 @@ const cases = [
   ['surrogate fallback', '\ud83d\ude00'.repeat(32768)],
 ] as const;
 
+const options = {
+  time: 1000,
+  iterations: 10,
+  warmupTime: 200,
+  warmupIterations: 2,
+};
+
 for (const [name, value] of cases) {
-  describe(name, () => {
-    bench('serialize', () => {
-      serialize(value);
-    });
-    bench('toJSON', () => {
-      toJSON(value);
-    });
-  });
+  test(
+    name,
+    async ({ bench }) => {
+      await bench('serialize', () => serialize(value)).run(options);
+      await bench('toJSON', () => toJSON(value)).run(options);
+    },
+    30_000,
+  );
 }

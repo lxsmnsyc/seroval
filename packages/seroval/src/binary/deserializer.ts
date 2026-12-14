@@ -18,6 +18,8 @@ import { PROMISE_CONSTRUCTOR, type PromiseConstructorResolver } from '../core/co
 import {
   SerovalArrayBufferLimitError,
   SerovalArrayLengthLimitError,
+  SerovalDeserializationError,
+  SerovalError,
   SerovalMalformedBinarySourceError,
   SerovalMalformedBinaryTypeError,
   SerovalMissingBinaryRefError,
@@ -461,6 +463,8 @@ const FLAG_TARGETS = [
   SerovalBinaryType.Object,
   SerovalBinaryType.NullConstructor,
   SerovalBinaryType.Array,
+  SerovalBinaryType.Map,
+  SerovalBinaryType.Set,
 ];
 
 // ...and only counts pending sub-nodes for these. A Promise must not be in
@@ -1475,7 +1479,15 @@ async function deserializePluginInner(
         if (validate) {
           checkPluginPayload(actualTag, validate, actualOptions);
         }
-        const value = await current.binary.deserialize(actualOptions);
+        let value: unknown;
+        try {
+          value = await current.binary.deserialize(actualOptions);
+        } catch (error) {
+          // A plugin that hands a forged field to a Web constructor throws the
+          // platform's own error. JSON mode wraps it in `deserializeTop`, so
+          // binary mode reports the same error class.
+          throw error instanceof SerovalError ? error : new SerovalDeserializationError(error);
+        }
         // Publish the resolved identity so later synchronous reads (root,
         // `awaitSubtree`) see it, not just consumers awaiting `deferred`. The
         // settled promise also stays in `deferred` for a consumer parsed

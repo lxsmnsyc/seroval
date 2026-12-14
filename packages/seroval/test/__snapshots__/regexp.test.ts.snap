@@ -1,9 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`RegExp > crossSerialize > scoped > supports RegExp 1`] = `"($R=>$R[0]=/[a-z0-9]+/i)($R["example"])"`;
-
-exports[`RegExp > crossSerialize > supports RegExp 1`] = `"$R[0]=/[a-z0-9]+/i"`;
-
-exports[`RegExp > serialize > supports RegExp 1`] = `"/[a-z0-9]+/i"`;
-
-exports[`RegExp with escaped source > serialize > supports escaped source 1`] = `"/\\d+\\.\\d+\\s?\\/\\w*/g"`;

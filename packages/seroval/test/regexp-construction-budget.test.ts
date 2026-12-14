@@ -21,10 +21,7 @@ describe('RegExp construction budget', () => {
   it('rejects a pattern with many property escapes', () => {
     expect(() => fromJSON(withSource(toJSON(/a/v), EMOJI, 'v'))).toThrow();
     expect(() =>
-      fromCrossJSON(
-        Object.assign(toCrossJSON(/a/v), { c: EMOJI, m: 'v' }),
-        { refs: new Map() },
-      ),
+      fromCrossJSON(Object.assign(toCrossJSON(/a/v), { c: EMOJI, m: 'v' }), { refs: new Map() }),
     ).toThrow();
   });
 
@@ -57,7 +54,8 @@ describe('RegExp construction budget', () => {
       /\p{L}+/u,
       /\p{RGI_Emoji}/v,
       /[\p{Script=Greek}\p{Script=Latin}]/u,
-      /\p{p}/,
+      // oxlint-disable-next-line eslint/prefer-regex-literals -- a literal without the u flag is a type error.
+      new RegExp('\\p{p}'),
       /a{1,65535}[\u{0}-\u{10FFFF}]/iu,
       new RegExp('x'.repeat(20000)),
     ];

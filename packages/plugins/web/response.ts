@@ -87,7 +87,14 @@ const ResponsePlugin = /* @__PURE__ */ createPlugin<Response, ResponseNode, Resp
     validate: { body: isBody, options: isResponseOptions },
     deserialize(data) {
       // A body shared between Response values would be read by each of them.
-      return new Response(claim(claim(data).body), copyResponseOptions(data.options));
+      return new Response(
+        claim(
+          claim(data, 'seroval-plugins/web/Response', 'body').body,
+          'seroval-plugins/web/Response',
+          'body',
+        ),
+        copyResponseOptions(data.options),
+      );
     },
   },
 });

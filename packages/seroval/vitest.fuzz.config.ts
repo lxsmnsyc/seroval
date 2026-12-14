@@ -1,10 +1,15 @@
 import { defineConfig } from 'vitest/config';
 
-// Fuzzing is slow and random, so it stays out of `pnpm test` and CI.
-// Run it with `pnpm fuzz`.
+// `pnpm test` runs the property tests in `test/properties` with a few hundred
+// runs each. `pnpm fuzz` runs them longer to search for new failures. Set
+// `FUZZ_RUNS` to change the number of runs. The timeout stays finite so a run
+// that never settles fails instead of hanging.
 export default defineConfig({
   test: {
-    include: ['fuzz/**/*.fuzz.ts'],
-    testTimeout: 0,
+    include: ['test/properties/**/*.test.ts'],
+    testTimeout: 20 * 60 * 1000,
+    env: {
+      FUZZ_RUNS: process.env.FUZZ_RUNS ?? '5000',
+    },
   },
 });

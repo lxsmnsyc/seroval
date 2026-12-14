@@ -148,6 +148,9 @@ export interface StreamParserState {
   // An output callback returned a promise that has not settled yet.
   writing: boolean;
   inFlight: OutputRecord | undefined;
+  // Events a replay stream delivered while its parent value was still being
+  // parsed. They parse once that parent has its record queued.
+  deferred: (() => void)[];
   // Why the parse stopped early, handed to live stream sources on cleanup.
   reason: unknown;
   // The first synchronous step is running, so a failure can still reach the
@@ -370,7 +373,11 @@ function parseError(
   id: number,
   current: Error,
 ): SerovalErrorNode | SerovalAggregateErrorNode {
-  const options = getErrorOptions(current, ctx.base.features);
+  const options = getErrorOptions(
+    current,
+    ctx.base.features,
+    type === SerovalNodeType.AggregateError,
+  );
   return createErrorNode(type, id, current, options ? parseProperties(ctx, depth, options) : NIL);
 }
 
@@ -394,7 +401,7 @@ function parseMap(
     // The key node of the failing entry is not set yet when its key threw.
     throw addErrorPath(error, i, i in keyNodes ? 'value' : 'key');
   }
-  return createMapNode(id, sentinel, keyNodes, valueNodes);
+  return createMapNode(id, current, sentinel, keyNodes, valueNodes);
 }
 
 function parseSet(
@@ -413,7 +420,7 @@ function parseSet(
   } catch (error) {
     throw addErrorPath(error, i);
   }
-  return createSetNode(id, items);
+  return createSetNode(id, current, items);
 }
 
 /**

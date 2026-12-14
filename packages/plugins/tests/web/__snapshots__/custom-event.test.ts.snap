@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`CustomEvent > crossSerialize > scoped > supports CustomEvent 1`] = `"($R=>($R[0]=new CustomEvent("example",$R[1]={detail:$R[2]={},bubbles:!1,cancelable:!1,composed:!1}),$R[2].self=$R[2],$R[0]))($R["example"])"`;
-
-exports[`CustomEvent > crossSerialize > supports CustomEvent 1`] = `"($R[0]=new CustomEvent("example",$R[1]={detail:$R[2]={},bubbles:!1,cancelable:!1,composed:!1}),$R[2].self=$R[2],$R[0])"`;
-
-exports[`CustomEvent > serialize > supports CustomEvent 1`] = `"((h,j)=>(j=new CustomEvent("example",{detail:h={},bubbles:!1,cancelable:!1,composed:!1}),h.self=h,j))()"`;

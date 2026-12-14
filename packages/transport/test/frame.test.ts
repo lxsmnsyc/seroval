@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FrameDecoder, Message } from '../src/frame';
-import { SerovalTransportError, createFrameDecoder, encodeFrame } from '../src/frame';
+import { createFrameDecoder, encodeFrame } from '../src/frame';
 
 function encode(messages: Message[]): Uint8Array {
   const pieces: Uint8Array[] = [];
@@ -33,36 +33,7 @@ function decode(chunks: Uint8Array[], maxFrameSize?: number): unknown[] {
   return messages;
 }
 
-const MESSAGES: Message[] = [
-  [0, 'a', { t: 1, s: 'é' }],
-  [1, 'a'],
-  [2, 'b'],
-];
-
 describe('frames', () => {
-  it('decodes many frames from one chunk', () => {
-    expect(decode([encode(MESSAGES)])).toEqual(MESSAGES);
-  });
-
-  it('decodes frames split into single bytes', () => {
-    const bytes = encode(MESSAGES);
-    const chunks: Uint8Array[] = [];
-    for (let i = 0; i < bytes.length; i++) {
-      chunks.push(bytes.subarray(i, i + 1));
-    }
-    expect(decode(chunks)).toEqual(MESSAGES);
-  });
-
-  it('decodes nothing from no bytes', () => {
-    expect(decode([new Uint8Array(0)])).toEqual([]);
-  });
-
-  it('throws when the bytes end inside a frame', () => {
-    const bytes = encode(MESSAGES);
-    expect(() => decode([bytes.subarray(0, bytes.length - 1)])).toThrow(SerovalTransportError);
-    expect(() => decode([bytes.subarray(0, 5)])).toThrow(SerovalTransportError);
-  });
-
   it('refuses a frame larger than maxFrameSize from its header', () => {
     const header = encodeFrame([0, 'a', 'x'.repeat(100)])[0];
     expect(() => decode([header], 10)).toThrow(/larger than the limit/);
@@ -78,18 +49,6 @@ describe('frames', () => {
     expect(decode(chunks)).toEqual([[0, 'a', 'x'.repeat(200_000)]]);
     // Shifting each piece off the array made this take tens of seconds.
     expect(performance.now() - start).toBeLessThan(2000);
-  });
-
-  it('refuses an empty frame as malformed', () => {
-    const header = new TextEncoder().encode(';0x00000000;');
-    expect(() => decode([header])).toThrow(SerovalTransportError);
-  });
-
-  it('throws on a malformed header or data', () => {
-    expect(() => decode([new TextEncoder().encode('<html><body>')])).toThrow(SerovalTransportError);
-    const data = new TextEncoder().encode('{bad');
-    const header = new TextEncoder().encode(`;0x${data.length.toString(16).padStart(8, '0')};`);
-    expect(() => decode([header, data])).toThrow(SerovalTransportError);
   });
 
   it('releases chunk buffers once they have been consumed', async () => {

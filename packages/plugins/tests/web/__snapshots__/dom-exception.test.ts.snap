@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`DOMException > crossSerialize > scoped > supports DOMException 1`] = `"($R=>$R[0]=new DOMException("This is an example message.","Example"))($R["example"])"`;
-
-exports[`DOMException > crossSerialize > supports DOMException 1`] = `"$R[0]=new DOMException("This is an example message.","Example")"`;
-
-exports[`DOMException > serialize > supports DOMException 1`] = `"new DOMException("This is an example message.","Example")"`;

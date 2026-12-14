@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`URLSearchParams > crossSerialize > scoped > supports URLSearchParams 1`] = `"($R=>$R[0]=new URLSearchParams("hello=world&foo=bar"))($R["example"])"`;
-
-exports[`URLSearchParams > crossSerialize > supports URLSearchParams 1`] = `"$R[0]=new URLSearchParams("hello=world&foo=bar")"`;
-
-exports[`URLSearchParams > serialize > supports URLSearchParams 1`] = `"new URLSearchParams("hello=world&foo=bar")"`;

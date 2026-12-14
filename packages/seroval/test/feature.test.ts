@@ -16,7 +16,9 @@ describe('Feature', () => {
   it('covers every bit in ALL_ENABLED', () => {
     let all = 0;
     for (const bit of Object.values(Feature)) {
-      all |= bit;
+      if (typeof bit === 'number') {
+        all |= bit;
+      }
     }
     expect(all).toBe(ALL_ENABLED);
   });

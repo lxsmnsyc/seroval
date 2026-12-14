@@ -45,6 +45,7 @@ import type {
   SerovalDataViewNode,
   SerovalDateNode,
   SerovalErrorNode,
+  SerovalIndexedValueNode,
   SerovalIteratorFactoryInstanceNode,
   SerovalIteratorFactoryNode,
   SerovalMapNode,
@@ -258,6 +259,16 @@ function assignIndexedValue<T>(ctx: DeserializerContext, id: number, value: T): 
   return value;
 }
 
+function deserializeIndexedValue(ctx: DeserializerContext, node: SerovalIndexedValueNode): unknown {
+  const refs = ctx.base.refs;
+  // A node stores its value under its id before any node refers to it. A
+  // factory node stores `undefined`, which `has` still counts.
+  if (!refs.has(node.i)) {
+    throw new SerovalMalformedNodeError(node, 'reference to an id that is not declared');
+  }
+  return refs.get(node.i);
+}
+
 function deserializeKnownValue<T extends Record<string, unknown>, K extends keyof T>(
   node: SerovalNode,
   record: T,
@@ -462,6 +473,7 @@ function deserializeSet(
   for (let i = 0, items = node.a, len = items.length; i < len; i++) {
     result.add(deserialize(ctx, depth, items[i]));
   }
+  applyObjectFlag(result, node.o);
   return result;
 }
 
@@ -476,6 +488,7 @@ function deserializeMap(
   for (let i = 0, keys = node.e.k, vals = node.e.v, len = keys.length; i < len; i++) {
     result.set(deserialize(ctx, depth, keys[i]), deserialize(ctx, depth, vals[i]));
   }
+  applyObjectFlag(result, node.o);
   return result;
 }
 
@@ -776,6 +789,7 @@ function deserializeIteratorFactory(
   depth: number,
   node: SerovalIteratorFactoryNode,
 ): unknown {
+  assignIndexedValue(ctx, node.i, NIL);
   deserialize(ctx, depth, node.f);
   return NIL;
 }
@@ -785,6 +799,7 @@ function deserializeAsyncIteratorFactory(
   depth: number,
   node: SerovalAsyncIteratorFactoryNode,
 ): unknown {
+  assignIndexedValue(ctx, node.i, NIL);
   deserialize(ctx, depth, node.a[1]);
   return NIL;
 }
@@ -835,7 +850,7 @@ function deserialize(ctx: DeserializerContext, depth: number, node: SerovalNode)
       }
       return BigInt(node.s);
     case SerovalNodeType.IndexedValue:
-      return ctx.base.refs.get(node.i);
+      return deserializeIndexedValue(ctx, node);
     case SerovalNodeType.Reference:
       return deserializeReference(ctx, node);
     case SerovalNodeType.Array:

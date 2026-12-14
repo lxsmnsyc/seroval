@@ -1,5 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`bigint > crossSerialize > supports bigint 1`] = `"9007199254740991n"`;
-
-exports[`bigint > serialize > supports bigint 1`] = `"9007199254740991n"`;

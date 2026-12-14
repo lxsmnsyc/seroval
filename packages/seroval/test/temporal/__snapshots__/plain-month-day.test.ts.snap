@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`Temporal.PlainMonthDay > crossSerialize > scoped > supports Temporal.PlainMonthDay 1`] = `"($R=>$R[0]=Temporal.PlainMonthDay.from("05-07"))($R["example"])"`;
-
-exports[`Temporal.PlainMonthDay > crossSerialize > supports Temporal.PlainMonthDay 1`] = `"$R[0]=Temporal.PlainMonthDay.from("05-07")"`;
-
-exports[`Temporal.PlainMonthDay > serialize > supports Temporal.PlainMonthDay 1`] = `"Temporal.PlainMonthDay.from("05-07")"`;

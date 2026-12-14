@@ -1,7 +1,0 @@
-// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
-
-exports[`ReadableStream > serializeAsync > supports ReadableStream errors 1`] = `[Error: Oops!]`;
-
-exports[`ReadableStream > toCrossJSONAsync > supports ReadableStream errors 1`] = `[Error: Oops!]`;
-
-exports[`ReadableStream > toJSONAsync > supports ReadableStream errors 1`] = `[Error: Oops!]`;
