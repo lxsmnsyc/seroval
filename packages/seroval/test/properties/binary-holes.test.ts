@@ -166,6 +166,20 @@ describe('binary array holes grow with the input', () => {
     );
   });
 
+  it('accepts exactly one hole per byte past the free ones', async () => {
+    // The array length takes a fixed number of bytes, so the payload size
+    // does not depend on it.
+    const size = (await encode(new Array(1))).length;
+    const allowed = size + FREE_HOLES;
+    const accepted = await encode(new Array(allowed));
+    expect(accepted.length).toBe(size);
+    const { value } = await decode<unknown[]>([accepted], { onError() {} });
+    expect(value).toHaveLength(allowed);
+    await expect(
+      decode([await encode(new Array(allowed + 1))], { onError() {} }),
+    ).rejects.toBeInstanceOf(SerovalArrayLengthLimitError);
+  });
+
   it('keeps a small sparse array', async () => {
     const { value } = await decode<unknown[]>([await encode([1, , 3])], { onError() {} });
     expect(value).toHaveLength(3);
