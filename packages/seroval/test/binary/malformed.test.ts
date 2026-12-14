@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { SerovalMalformedBinaryTypeError } from '../../src';
 import * as binary from '../../src/binary';
 import { createTransport } from './utils';
 
@@ -571,12 +572,10 @@ describe('binary malformed input', () => {
   });
 
   describe('thenable injection', () => {
-    it('never lets a plugin hand a Promise a callable thenable', async () => {
-      // Only a plugin can materialise a function, so a plugin is the only way
-      // to aim a callable `then` at a Promise node. `deserializePluginInner`
-      // awaits the plugin result, so the thenable is adopted there and the
-      // Promise only ever sees its settled value - it cannot drive the
-      // consumer's control flow.
+    it('refuses a plugin result that is a thenable but not a promise', async () => {
+      // Awaiting the result would call its `then`, so the decoder refuses it
+      // before any `then` runs.
+      let thenCalls = 0;
       const HijackPlugin = {
         tag: 'Hijack',
         test: () => false,
@@ -587,6 +586,7 @@ describe('binary malformed input', () => {
           serialize: () => undefined,
           deserialize: () => ({
             then(resolve: (value: unknown) => void) {
+              thenCalls++;
               resolve('hijacked');
             },
           }),
@@ -618,10 +618,8 @@ describe('binary malformed input', () => {
       transport.push(undefined);
 
       const { value } = await result;
-      const settled = await value;
-      expect(settled).toBe('hijacked');
-      expect(typeof settled).toBe('string');
-      expect(errors).toEqual([]);
+      await expect(value).rejects.toBeInstanceOf(SerovalMalformedBinaryTypeError);
+      expect(thenCalls).toBe(0);
     });
 
     it('allows a plain `then` data property', async () => {

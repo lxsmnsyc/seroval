@@ -353,7 +353,7 @@ Type `40` (`28`). 9 bytes.
 
 A value registered with [`createReference`](./isomorphic-references.md). Only its key is sent.
 
-**Rules:** the receiver must have a value registered under the same key, or the payload is rejected with `SerovalMissingReferenceForIdError`.
+**Rules:** the receiver must have a value registered under the same key, or the payload is rejected with `SerovalMissingReferenceForIdError`. The registered value has no `then` method, unless it is a native `Promise`.
 
 ## Objects
 
@@ -397,6 +397,8 @@ Type `7` (`07`). 13 bytes.
 Sets the property `key` of `target` to `value`.
 
 **Sent:** after the nodes of `key` and `value`, before the target's `Pending` node. The serializer only sends four symbol keys: `Symbol.iterator`, `Symbol.asyncIterator`, `Symbol.isConcatSpreadable` and `Symbol.toStringTag`.
+
+**Rules:** when `key` is `then`, `value` is not a function.
 
 **Decoded:** see [Property keys](#property-keys) for how keys are applied.
 
@@ -802,6 +804,8 @@ A value built by a plugin. `data` can be any value, not only an object.
 
 **Sent:** after the nodes of `tag` and `data`.
 
+**Rules:** what `binary.deserialize` returns has no `then` method, unless it is a native `Promise`.
+
 **Decoded:** the decoder waits until every container in `data` is complete, then passes it to the `binary.deserialize` of the plugin with the same tag. The value is available once that function returns, or once the promise it returns resolves.
 
 ## Validation
@@ -818,6 +822,7 @@ The decoder treats its input as untrusted. Each node's own limits are listed und
   - the `Root` has been read,
   - every container has its `Pending` node and all its assignments,
   - every `Promise` and `Stream` has settled.
+- No decoded value has a `then` method, other than a native `Promise`. `await` would call it.
 
 When a payload is rejected:
 
@@ -825,7 +830,7 @@ When a payload is rejected:
 - The returned promise is rejected, if it has not resolved yet.
 - Unsettled promises are rejected, and open streams are thrown into.
 
-Some errors are reported through `onError` without rejecting the payload. An assignment that cannot be applied is skipped, and decoding continues. For example, its value refers to an id with no value, or comes from a plugin that failed.
+Some errors are reported through `onError` without rejecting the payload. An assignment that cannot be applied is skipped, and decoding continues. For example, its value refers to an id with no value, comes from a plugin that failed, or is a function under the key `then`.
 
 ### Property keys
 

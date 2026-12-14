@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { createReference } from 'seroval';
+import { SerovalError, createReference } from 'seroval';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FUZZ_PARAMETERS, isAdoptedValue } from '../../../seroval/test/properties/arbitraries';
 import type { AsyncRoot } from '../../../seroval/test/properties/async-values';
@@ -220,6 +220,12 @@ describe('responses', () => {
 
 let thenables = 0;
 
+// seroval refuses a thenable as it decodes, and the reader refuses one that
+// gets past it.
+function isThenableRefusal(error: unknown): boolean {
+  return error instanceof SerovalTransportError || error instanceof SerovalError;
+}
+
 describe('thenable values', () => {
   it('still read a promise as the value', async () => {
     await fc.assert(
@@ -261,12 +267,10 @@ describe('thenable values', () => {
             value = connect(format, carrier, thenable, { sharedRefs }).reader.value;
           } catch (error) {
             // A carrier that hands over each message at once throws it to the writer.
-            expect(error).toBeInstanceOf(SerovalTransportError);
+            expect(error).toSatisfy(isThenableRefusal);
           }
           if (value) {
-            await expect(settleWithin(value, 'the value')).rejects.toBeInstanceOf(
-              SerovalTransportError,
-            );
+            await expect(settleWithin(value, 'the value')).rejects.toSatisfy(isThenableRefusal);
           }
           expect(called).toBe(0);
         },

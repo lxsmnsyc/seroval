@@ -34,6 +34,7 @@ Rules:
 - Only objects, functions and symbols can be registered.
 - The value itself is never serialized.
 - Decoding a key that was not registered throws `SerovalMissingReferenceForIdError`.
+- `fromJSON`, `fromCrossJSON` and `binary.deserialize` reject a registered value with a `then` method, other than a native `Promise`, and an object whose `then` is a registered function. Awaiting either would call a function that the payload chose.
 
 The registry is stored on a global named `__SEROVAL_REFS__`, created the first time you call `createReference`.
 

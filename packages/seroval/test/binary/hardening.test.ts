@@ -816,6 +816,10 @@ describe('binary decoder promise settlement', () => {
     resolve('from late then');
   });
 
+  function hasOwnThen(value: unknown): boolean {
+    return typeof value === 'object' && value !== null && Object.hasOwn(value, 'then');
+  }
+
   function createLateThenChunks(): Uint8Array[] {
     return [
       node(
@@ -838,7 +842,9 @@ describe('binary decoder promise settlement', () => {
     });
   }
 
-  it('rejects a value that becomes a thenable after it settles a promise (read)', async () => {
+  // The assignment of `then` fails, so the promise settles with an object that
+  // has no `then`, and `onError` reports the forged assignment.
+  it('refuses a then method assigned to a value after it settles a promise (read)', async () => {
     referenceCalls.length = 0;
     const chunks = createLateThenChunks();
     let index = 0;
@@ -852,26 +858,42 @@ describe('binary decoder promise settlement', () => {
         errors.push(error);
       },
     });
-    await expect(value).rejects.toBeInstanceOf(SerovalMalformedBinaryTypeError);
+    expect(hasOwnThen(await value)).toBe(false);
+    expect(errors[0]).toBeInstanceOf(SerovalMalformedBinaryTypeError);
     expect(referenceCalls).toHaveLength(0);
   });
 
-  it('rejects a value that becomes a thenable after it settles a promise (push)', async () => {
+  it('refuses a then method assigned to a value after it settles a promise (push)', async () => {
     referenceCalls.length = 0;
-    const payload = binary.createDeserializer({ onError() {} }).open<Promise<unknown>>();
-    const settled = payload.result.then(async (result) => {
-      try {
-        await result.value;
-        return 'resolved';
-      } catch (error) {
-        return error;
-      }
+    const errors: unknown[] = [];
+    const payload = binary.createDeserializer({ onError() {} }).open<Promise<unknown>>({
+      onError(error) {
+        errors.push(error);
+      },
     });
+    // A session fails the whole payload when a pushed chunk throws.
+    const settled = (async () => {
+      try {
+        const result = await payload.result;
+        return { value: await result.value };
+      } catch (error) {
+        errors.push(error);
+        return undefined;
+      }
+    })();
     for (const chunk of createLateThenChunks()) {
-      payload.push(chunk);
+      try {
+        payload.push(chunk);
+      } catch (error) {
+        errors.push(error);
+      }
       await waitTurn();
     }
-    expect(await settled).toBeInstanceOf(SerovalMalformedBinaryTypeError);
+    const outcome = await settled;
+    if (outcome) {
+      expect(hasOwnThen(outcome.value)).toBe(false);
+    }
+    expect(errors[0]).toBeInstanceOf(SerovalMalformedBinaryTypeError);
     expect(referenceCalls).toHaveLength(0);
   });
   it('waits for a container declared after a failed assignment named it', async () => {
@@ -920,5 +942,4 @@ describe('binary decoder promise settlement', () => {
     expect(await settled).toBeInstanceOf(SerovalMalformedBinaryTypeError);
     expect(referenceCalls).toHaveLength(0);
   });
-
 });

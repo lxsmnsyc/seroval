@@ -134,7 +134,10 @@ describe('AbortSignal', () => {
       (result.t as unknown as { s: Record<string, SerovalNode> }).s = {
         controller: template.t,
       };
-      expectValidationError(() => fromJSON(result, { plugins: [AbortSignalPlugin] }));
+      // seroval refuses the `then` method before the plugin sees the payload.
+      expect(() => fromJSON(result, { plugins: [AbortSignalPlugin] })).toThrow(
+        SerovalDeserializationError,
+      );
       expect(thenSpy).not.toHaveBeenCalled();
     });
 

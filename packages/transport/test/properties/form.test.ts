@@ -1,6 +1,6 @@
 // oxlint-disable no-unsafe-type-assertion -- The decoded form value is read as the value that was sent.
 import fc from 'fast-check';
-import { createReference } from 'seroval';
+import { SerovalError, createReference } from 'seroval';
 import { describe, expect, it } from 'vitest';
 import { FUZZ_PARAMETERS, isAdoptedValue } from '../../../seroval/test/properties/arbitraries';
 import {
@@ -24,6 +24,12 @@ import {
 } from './support';
 
 let thenables = 0;
+
+// seroval refuses a thenable as it decodes, and the reader refuses one that
+// gets past it.
+function isThenableRefusal(error: unknown): boolean {
+  return error instanceof SerovalTransportError || error instanceof SerovalError;
+}
 
 const typeArb = fc.constantFrom('', 'text/plain', 'application/octet-stream', 'image/png');
 
@@ -248,11 +254,7 @@ describe('untrusted form data', () => {
         // `toFormData` never calls `then` of a thenable it only reads as a reference.
         const form = await toFormData(nested ? { thenable } : thenable);
         const request = new Request('http://localhost/api', { method: 'POST', body: form });
-        if (nested) {
-          await fromFormRequest(request);
-        } else {
-          await expect(fromFormRequest(request)).rejects.toBeInstanceOf(SerovalTransportError);
-        }
+        await expect(fromFormRequest(request)).rejects.toSatisfy(isThenableRefusal);
         expect(called).toBe(0);
       }),
       FUZZ_PARAMETERS,

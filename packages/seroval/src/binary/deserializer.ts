@@ -39,6 +39,7 @@ import {
   SYM_TO_STRING_TAG,
 } from '../core/symbols';
 import { constructError } from '../core/utils/error';
+import { isForeignThenable, isThenMethod, isThenable } from '../core/utils/thenable';
 import type { Validator } from '../core/validator';
 import {
   BIGINT_LENGTH_MASK,
@@ -328,15 +329,6 @@ function readBytes(ctx: DeserializerContext, length: number): Uint8Array {
   const start = ctx.offset;
   ctx.offset += length;
   return ctx.buffer.subarray(start, ctx.offset);
-}
-
-function isThenable(value: unknown): boolean {
-  return (
-    !!value &&
-    (typeof value === 'object' || typeof value === 'function') &&
-    'then' in value &&
-    typeof value.then === 'function'
-  );
 }
 
 function deserializeKnownValue<T extends Record<string, unknown>, K extends keyof T>(
@@ -798,6 +790,12 @@ function assignProperty(
   key: string | symbol,
   value: unknown,
 ): void {
+  // Checked on the decoded value when it is written, after any plugin it
+  // waited on, so no node type and no later chunk can turn the object into a
+  // thenable.
+  if (isThenMethod(key, value)) {
+    throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.ObjectAssign);
+  }
   if (typeof key === 'string') {
     if (isValidKey(key)) {
       object[key] = value;
@@ -1455,6 +1453,18 @@ function checkPluginPayload(
   }
 }
 
+async function runPluginDeserialize(
+  plugin: PluginWithBinaryMode<any, any, any>,
+  options: unknown,
+): Promise<unknown> {
+  const result: unknown = plugin.binary.deserialize(options);
+  // `await` would call the `then` of a thenable that is not a promise.
+  if (isForeignThenable(result)) {
+    throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.Plugin);
+  }
+  return await result;
+}
+
 async function deserializePluginInner(
   ctx: DeserializerContext,
   id: number,
@@ -1481,7 +1491,7 @@ async function deserializePluginInner(
         }
         let value: unknown;
         try {
-          value = await current.binary.deserialize(actualOptions);
+          value = await runPluginDeserialize(current, actualOptions);
         } catch (error) {
           // A plugin that hands a forged field to a Web constructor throws the
           // platform's own error. JSON mode wraps it in `deserializeTop`, so
@@ -1673,7 +1683,11 @@ function deserializeReference(ctx: DeserializerContext) {
   const id = deserializeId(ctx, SerovalBinaryType.Reference);
   const key = deserializeRef(ctx, SerovalBinaryType.Reference, SerovalBinaryType.String);
   // Throws if no value was registered under the key on this side.
-  upsert(ctx, id, getReference(getRefSync(ctx, key) as string));
+  const value = getReference(getRefSync(ctx, key) as string);
+  if (isForeignThenable(value)) {
+    throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.Reference);
+  }
+  upsert(ctx, id, value);
 }
 
 function deserializeChunk(ctx: DeserializerContext) {

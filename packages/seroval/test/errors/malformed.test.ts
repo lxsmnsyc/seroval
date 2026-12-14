@@ -168,7 +168,7 @@ const MALFORMED: MalformedCase[] = [
     node: { t: 12, i: 0, s: 1, f: THENABLE_NODE },
     nodeId: 9,
     nodeType: 25,
-    detail: 'a promise cannot resolve to a thenable',
+    detail: 'a plugin cannot return a thenable',
   },
   {
     name: 'a plugin payload that is not an object',
@@ -190,7 +190,7 @@ const MALFORMED: MalformedCase[] = [
     },
     nodeId: 9,
     nodeType: 25,
-    detail: 'a promise cannot resolve to a thenable',
+    detail: 'a plugin cannot return a thenable',
   },
   {
     name: 'an iterator instance over a value that is not a sequence',

@@ -322,16 +322,30 @@ function createSymbolObject([entries, tag, spreadable]: [
   return result;
 }
 
+// The decoders refuse an object whose `then` is a function, so no generated
+// object has one. A `then` key with any other value stays.
+function dropThenMethod(fields: Record<string, unknown>): Record<string, unknown> {
+  if (typeof fields.then === 'function') {
+    Reflect.deleteProperty(fields, 'then');
+  }
+  return fields;
+}
+
+function createDictionaryArb(
+  value: fc.Arbitrary<unknown>,
+  maxKeys: number,
+): fc.Arbitrary<Record<string, unknown>> {
+  return fc.dictionary(keyArb, value, { maxKeys, noNullPrototype: true }).map(dropThenMethod);
+}
+
 function createTree(leaf: fc.Arbitrary<unknown>): fc.Arbitrary<unknown> {
   return fc.letrec<{ tree: unknown; node: unknown }>((tie) => ({
     tree: fc.oneof({ depthSize: 'small', withCrossShrink: true }, leaf, tie('node')),
     node: fc.oneof(
       fc.array(tie('tree'), { maxLength: 6 }),
       fc.sparseArray(tie('tree'), { maxLength: 6 }),
-      fc.dictionary(keyArb, tie('tree'), { maxKeys: 6, noNullPrototype: true }),
-      fc
-        .dictionary(keyArb, tie('tree'), { maxKeys: 6, noNullPrototype: true })
-        .map(createNullPrototypeObject),
+      createDictionaryArb(tie('tree'), 6),
+      createDictionaryArb(tie('tree'), 6).map(createNullPrototypeObject),
       fc
         .array(fc.tuple(tie('tree'), tie('tree')), { maxLength: 6 })
         .map((entries) => new Map(entries)),
@@ -347,7 +361,7 @@ function createTree(leaf: fc.Arbitrary<unknown>): fc.Arbitrary<unknown> {
         .map(createError),
       fc
         .tuple(
-          fc.dictionary(keyArb, tie('tree'), { maxKeys: 4, noNullPrototype: true }),
+          createDictionaryArb(tie('tree'), 4),
           fc.option(stringArb, { nil: undefined }),
           fc.option(fc.boolean(), { nil: undefined }),
         )
