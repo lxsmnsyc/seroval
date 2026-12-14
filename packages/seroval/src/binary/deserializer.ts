@@ -81,8 +81,8 @@ const FREE_WALK_STEPS = 65_536;
 // Bytes of strings and buffers that plugins may get again, per byte of input,
 // past a free amount. Equal strings share one node, so honest payloads repeat
 // some, such as many URLs with the same address.
-const REPEATED_PLUGIN_BYTES_PER_BYTE = 16;
-const FREE_REPEATED_PLUGIN_BYTES = 16 * 1024 * 1024;
+const REPEATED_PLUGIN_BYTES_PER_BYTE = 64;
+const FREE_REPEATED_PLUGIN_BYTES = 64 * 1024 * 1024;
 
 // The join state of a container: how many child assignments are still
 // outstanding, and a resolver that fires once the count reaches zero.
@@ -148,11 +148,15 @@ export interface ReferenceMap {
   // nodes cannot make the waits walk one large subtree again and again.
   inputBytes: number;
   walkSteps: number;
-  // Strings and buffers already handed to a plugin, and the bytes of the ones
-  // handed over again. A plugin parses or copies what it gets, so one long
+  // Ids that an earlier plugin's payload reached, and the bytes of strings
+  // and buffers handed to plugins again. A plugin parses or copies what it gets, so one long
   // string shared by many plugin values would be parsed once per value.
   pluginInputs: Set<number>;
   repeatedPluginBytes: number;
+  // Strings and buffers below each container that an earlier plugin's
+  // payload reached, in bytes. A later plugin that reaches the container
+  // again is charged these bytes without walking it again.
+  pluginWeights: Map<number, number>;
 }
 
 export function createReferenceMap(): ReferenceMap {
@@ -171,6 +175,7 @@ export function createReferenceMap(): ReferenceMap {
     walkSteps: 0,
     pluginInputs: new Set(),
     repeatedPluginBytes: 0,
+    pluginWeights: new Map(),
   };
 }
 
@@ -583,10 +588,52 @@ function getPluginInputSize(ctx: DeserializerContext, id: number): number {
   return 0;
 }
 
+function addRepeatedPluginBytes(ctx: DeserializerContext, bytes: number): void {
+  const refs = ctx.refs;
+  refs.repeatedPluginBytes += bytes;
+  if (
+    refs.repeatedPluginBytes >
+    refs.inputBytes * REPEATED_PLUGIN_BYTES_PER_BYTE + FREE_REPEATED_PLUGIN_BYTES
+  ) {
+    throw new SerovalBinaryWorkLimitError();
+  }
+}
+
+// The bytes of the distinct strings and buffers below a value. A plugin's
+// payload is closed, so this never changes and is walked once.
+function getPluginWeight(ctx: DeserializerContext, id: number): number {
+  const refs = ctx.refs;
+  const cached = refs.pluginWeights.get(id);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let weight = 0;
+  const seen = new Set<number>([id]);
+  const queue = [id];
+  for (let i = 0; i < queue.length; i++) {
+    const current = queue[i];
+    weight += getPluginInputSize(ctx, current);
+    const children = refs.children.get(current);
+    if (children) {
+      chargeWalk(ctx, children.length + 1);
+      for (const child of children) {
+        if (!seen.has(child)) {
+          seen.add(child);
+          queue.push(child);
+        }
+      }
+    }
+  }
+  refs.pluginWeights.set(id, weight);
+  return weight;
+}
+
 /**
  * Counts the strings and buffers in a plugin's payload that an earlier plugin
  * value already got. Their bytes may not outgrow the input, so a payload
- * cannot make plugins parse one long string thousands of times.
+ * cannot make plugins parse one long string thousands of times. A value that
+ * an earlier payload reached is charged by its weight and not walked again,
+ * so many plugin values may share one large value.
  */
 function chargePluginInputs(ctx: DeserializerContext, options: number): void {
   const refs = ctx.refs;
@@ -594,20 +641,11 @@ function chargePluginInputs(ctx: DeserializerContext, options: number): void {
   const queue = [options];
   for (let i = 0; i < queue.length; i++) {
     const current = queue[i];
-    const size = getPluginInputSize(ctx, current);
-    if (size > 0) {
-      if (refs.pluginInputs.has(current)) {
-        refs.repeatedPluginBytes += size;
-        if (
-          refs.repeatedPluginBytes >
-          refs.inputBytes * REPEATED_PLUGIN_BYTES_PER_BYTE + FREE_REPEATED_PLUGIN_BYTES
-        ) {
-          throw new SerovalBinaryWorkLimitError();
-        }
-      } else {
-        refs.pluginInputs.add(current);
-      }
+    if (refs.pluginInputs.has(current)) {
+      addRepeatedPluginBytes(ctx, getPluginWeight(ctx, current));
+      continue;
     }
+    refs.pluginInputs.add(current);
     const children = refs.children.get(current);
     if (children) {
       chargeWalk(ctx, children.length + 1);
@@ -1644,6 +1682,8 @@ function assertClosedPayload(ctx: DeserializerContext, options: number): void {
     }
     const children = ctx.refs.children.get(current);
     if (children) {
+      // A failed check is not remembered, so later payloads can repeat it.
+      chargeWalk(ctx, children.length + 1);
       for (const child of children) {
         if (!seen.has(child) && !closed.has(child)) {
           seen.add(child);

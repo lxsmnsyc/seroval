@@ -10,6 +10,10 @@ import { decode, encode } from './binary';
 // must not make it walk one large value again and again, or hand one long
 // string to many plugin values to parse.
 
+class List {
+  constructor(public items: number[]) {}
+}
+
 class Text {
   constructor(public text: string) {}
 }
@@ -17,8 +21,8 @@ class Text {
 const WORK_PARAMETERS: fc.Parameters<unknown> = { ...FUZZ_PARAMETERS, numRuns: 5 };
 
 // Bytes of repeated plugin input allowed per byte of input, past a free amount.
-const REPEATED_BYTES_PER_BYTE = 16;
-const FREE_REPEATED_BYTES = 16 * 1024 * 1024;
+const REPEATED_BYTES_PER_BYTE = 64;
+const FREE_REPEATED_BYTES = 64 * 1024 * 1024;
 
 class Writer {
   private readonly parts: Uint8Array[] = [];
@@ -163,11 +167,113 @@ describe('binary decoder work grows with the input', () => {
     );
   });
 
+  it('repeated checks of a plugin payload that is not closed', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 50_000, max: 100_000 }), (size) => {
+        // An array whose last item is an object that never closes, then many
+        // tiny payloads that each name the array as a plugin payload.
+        const w = new Writer().byte(NODE_PREAMBLE).byte(1);
+        w.string(2, ReaderPlugin.tag).string(5, '');
+        w.byte(NODE_OBJECT).uint(11);
+        w.byte(NODE_ARRAY).uint(9).uint(size);
+        for (let i = 0; i < size - 1; i++) {
+          w.byte(NODE_ARRAY_ASSIGN).uint(9).uint(i).uint(5);
+        }
+        w.byte(NODE_ARRAY_ASSIGN)
+          .uint(9)
+          .uint(size - 1)
+          .uint(11);
+        w.byte(NODE_PENDING).uint(9).uint(size);
+        const errors: unknown[] = [];
+        const session = binary.createDeserializer({
+          plugins: [ReaderPlugin],
+          onError(error) {
+            errors.push(error);
+          },
+        });
+        function pushPayload(bytes: Uint8Array): void {
+          const payload = session.open({
+            onError(error) {
+              errors.push(error);
+            },
+          });
+          payload.result.catch(() => {});
+          try {
+            payload.push(bytes);
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+        pushPayload(w.bytes());
+        for (let i = 0; i < 300; i++) {
+          const payload = new Writer().byte(NODE_PREAMBLE).byte(1);
+          payload
+            .byte(NODE_PLUGIN)
+            .uint(1000 + i)
+            .uint(2)
+            .uint(9);
+          pushPayload(payload.bytes());
+        }
+        session.abort(new Error('done'));
+        let limited = false;
+        for (const error of errors) {
+          expect(error).toBeInstanceOf(SerovalError);
+          if (error instanceof SerovalBinaryWorkLimitError) {
+            limited = true;
+          }
+        }
+        expect(limited).toBe(true);
+      }),
+      WORK_PARAMETERS,
+    );
+  });
+
+  it('many plugin values sharing one large value', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 5_000, max: 20_000 }),
+        fc.integer({ min: 300, max: 1_000 }),
+        async (size, count) => {
+          const ListPlugin = createPlugin<List, never, { items: number[] }>({
+            tag: 'test/list',
+            test: (value) => value instanceof List,
+            parse: {},
+            serialize: () => '',
+            deserialize: () => undefined as never,
+            binary: {
+              serialize: (value) => ({ items: value.items }),
+              deserialize: (data) => new List(data.items),
+            },
+          });
+          const items: number[] = [];
+          for (let i = 0; i < size; i++) {
+            items.push(i);
+          }
+          const values: List[] = [];
+          for (let i = 0; i < count; i++) {
+            values.push(new List(items));
+          }
+          const bytes = await encode(values, { plugins: [ListPlugin] });
+          const errors: unknown[] = [];
+          const result = await decode<List[]>([bytes], {
+            plugins: [ListPlugin],
+            onError(error) {
+              errors.push(error);
+            },
+          });
+          expect(errors).toEqual([]);
+          expect(result.value).toHaveLength(count);
+        },
+      ),
+      WORK_PARAMETERS,
+    );
+  });
+
   it('one long string shared by many plugin values', async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.integer({ min: 2_000_000, max: 4_000_000 }),
-        fc.integer({ min: 50, max: 200 }),
+        fc.integer({ min: 200, max: 400 }),
         async (length, count) => {
           let received = 0;
           const TextPlugin = createPlugin<Text, never, { text: string }>({
