@@ -471,7 +471,7 @@ Type `10` (`0A`). 9 bytes.
 
 Declares an array of `length` elements. `ArrayAssign` nodes set its elements. A hole in a sparse array is never assigned, so `length` can be larger than the number of `ArrayAssign` nodes.
 
-**Rules:** `length` is at most `maxArrayLength`, 1,000,000 by default. The holes of all the arrays in a payload together number at most `maxArrayLength`.
+**Rules:** `length` is at most `maxArrayLength`, 1,000,000 by default. The holes of all the arrays in a payload together number at most `maxArrayLength`, and at most 64 more than the bytes the payload has sent when each array's `Pending` node is read.
 
 ### ArrayAssign
 

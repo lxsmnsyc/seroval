@@ -70,6 +70,9 @@ const DEFAULT_MAX_ARRAY_BUFFER_LENGTH = 1_000_000;
 // An Array node states its length, and holes cost no bytes, so a few bytes
 // could claim an array that takes a consumer minutes to loop over.
 const DEFAULT_MAX_ARRAY_LENGTH = 1_000_000;
+// Holes a payload may declare before each one must be paid for with a byte
+// of input. Small sparse arrays such as `[1, , 3]` stay within it.
+const FREE_ARRAY_HOLES = 64;
 
 // The join state of a container: how many child assignments are still
 // outstanding, and a resolver that fires once the count reaches zero.
@@ -214,6 +217,9 @@ export interface DeserializerContext {
   // Array holes the payload may still declare. A hole costs no bytes on the
   // wire but a slot in memory, so their total is capped by `maxArrayLength`.
   arrayHoles: number;
+  // Bytes the payload received so far. Holes past `FREE_ARRAY_HOLES` must
+  // not outnumber them.
+  inputBytes: number;
 }
 
 const EMPTY_BYTES = new Uint8Array(0);
@@ -262,6 +268,7 @@ export function createDeserializerContext(
     subtreeWaits: new Map(),
     regexpPropertyEscapes: MAX_REGEXP_PROPERTY_ESCAPES,
     arrayHoles: maxArrayLength,
+    inputBytes: 0,
     root: {
       resolver: PROMISE_CONSTRUCTOR(),
       found: false,
@@ -691,11 +698,15 @@ function deserializePending(ctx: DeserializerContext) {
     // The array was built empty and grew with its assignments. Each slot
     // that no assignment filled is a hole, which costs memory once the
     // array takes its declared length, so holes draw on a payload budget.
+    // A reader that decodes many payloads gets a new budget for each, so
+    // each hole must also be paid for with a byte of input. Memory then
+    // grows with the input, as in JSON mode, which writes every slot.
     const holes = entry.length - amount;
-    if (holes > ctx.arrayHoles) {
-      throw new SerovalArrayLengthLimitError(ctx.maxArrayLength);
-    }
     if (holes > 0) {
+      const used = ctx.maxArrayLength - ctx.arrayHoles;
+      if (holes > ctx.arrayHoles || used + holes > ctx.inputBytes + FREE_ARRAY_HOLES) {
+        throw new SerovalArrayLengthLimitError(ctx.maxArrayLength);
+      }
       ctx.arrayHoles -= holes;
     }
     (getRefSync(ctx, id) as unknown[]).length = entry.length;
@@ -1454,7 +1465,7 @@ function checkPluginPayload(
 }
 
 async function runPluginDeserialize(
-  plugin: PluginWithBinaryMode<any, any, any>,
+  plugin: NonNullable<DeserializerContext['plugins']>[number],
   options: unknown,
 ): Promise<unknown> {
   const result: unknown = plugin.binary.deserialize(options);
@@ -1958,6 +1969,7 @@ export function pushDeserializeChunk(
     if (chunk.length) {
       ctx.chunks.push(chunk);
       ctx.chunkSize += chunk.length;
+      ctx.inputBytes += chunk.length;
     }
   } else {
     ctx.done = true;
