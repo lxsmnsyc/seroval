@@ -1,6 +1,6 @@
 import { decodeArrayBuffer } from '../binary-neutral';
-import { constructError } from '../utils/error';
 import { isArrayIndexKey } from '../utils/array-properties';
+import { constructError } from '../utils/error';
 import { ALL_ENABLED, FeatureFlag } from '../compat';
 import type { BigIntTypedArrayValue, TypedArrayValue } from '../constants';
 import {
@@ -92,7 +92,7 @@ function applyObjectFlag(obj: unknown, flag: SerovalObjectFlags): unknown {
 }
 
 type AssignableValue = AggregateError | Error | Iterable<unknown>;
-type AssignableNode = SerovalAggregateErrorNode | SerovalErrorNode | SerovalArrayNode;
+type AssignableNode = SerovalAggregateErrorNode | SerovalErrorNode;
 
 export interface BaseDeserializerContextOptions extends PluginAccessOptions {
   refs?: Map<number, unknown>;
@@ -308,8 +308,7 @@ function deserializeArray(
     }
   }
   if (node.p) {
-    validateArrayPropertyKeys(node, node.p);
-    deserializeDictionary(ctx, depth, node, result);
+    deserializeArrayProperties(ctx, depth, node, node.p, result);
   }
   applyObjectFlag(result, node.o);
   return result;
@@ -317,15 +316,23 @@ function deserializeArray(
 
 /**
  * The properties of an array node are the keys that are not indices. An index
- * would replace an item, and `length` would resize the array or throw.
+ * would replace an item, and `length` would resize the array or throw. A key
+ * can be a node, so the decoded keys are checked.
  */
-function validateArrayPropertyKeys(node: SerovalArrayNode, record: SerovalObjectRecordNode): void {
-  validateNodeList(record, record.k);
-  for (const key of record.k) {
-    if (typeof key === 'string' && (key === 'length' || isArrayIndexKey(key))) {
+function deserializeArrayProperties(
+  ctx: DeserializerContext,
+  depth: number,
+  node: SerovalArrayNode,
+  record: SerovalObjectRecordNode,
+  result: unknown[],
+): void {
+  const fields = deserializeProperties(ctx, depth, record, {});
+  for (const key of Object.keys(fields)) {
+    if (key === 'length' || isArrayIndexKey(key)) {
       throw new SerovalMalformedNodeError(node, 'an array property cannot be an index or length');
     }
   }
+  Object.defineProperties(result, Object.getOwnPropertyDescriptors(fields));
 }
 
 function assignStringProperty(

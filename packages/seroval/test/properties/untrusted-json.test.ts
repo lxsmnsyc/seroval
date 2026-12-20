@@ -25,7 +25,11 @@ import {
 } from '../../src';
 import { FUZZ_PARAMETERS } from './arbitraries';
 import { SerovalNodeType } from '../../src/core/constants';
-import { createArrayNode, createIndexedValueNode } from '../../src/core/base-primitives';
+import {
+  createArrayNode,
+  createIndexedValueNode,
+  createStringNode,
+} from '../../src/core/base-primitives';
 import { mutate, mutationArb, mutationsArb } from './mutations';
 import { settleWithin } from './helpers';
 import type { AsyncRoot } from './async-values';
@@ -282,7 +286,8 @@ describe('untrusted JSON array properties', () => {
         fc.array(valueArb, { maxLength: 3 }),
         valueArb,
         arrayItemKeyArb,
-        (items, value, key) => {
+        fc.boolean(),
+        (items, value, key, asNode) => {
           const array = Object.assign(items, { extra: value });
           const json = toJSON(array);
           const cross = toCrossJSON(array);
@@ -290,7 +295,8 @@ describe('untrusted JSON array properties', () => {
             if (node.t !== SerovalNodeType.Array || !node.p) {
               return;
             }
-            node.p.k[0] = key;
+            // A key can also be a String node, which decodes to the same key.
+            node.p.k[0] = asNode ? createStringNode(key) : key;
           }
           expectRefused(() => fromJSON(json));
           expectRefused(() => fromCrossJSON(cross, { refs: new Map() }));
