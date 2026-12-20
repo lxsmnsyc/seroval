@@ -271,6 +271,36 @@ const sharedArb = valueArb.filter(
   (value) => typeof value === 'object' && value !== null && !REFERENCES.has(value),
 );
 
+// A key that an array node may not carry as a property: an index would fill a
+// slot, and `length` would resize the array.
+const arrayItemKeyArb = fc.oneof(fc.constant('length'), fc.nat({ max: 2 ** 32 - 2 }).map(String));
+
+describe('untrusted JSON array properties', () => {
+  it('refuses an array property that is an index or length', () => {
+    fc.assert(
+      fc.property(
+        fc.array(valueArb, { maxLength: 3 }),
+        valueArb,
+        arrayItemKeyArb,
+        (items, value, key) => {
+          const array = Object.assign(items, { extra: value });
+          const json = toJSON(array);
+          const cross = toCrossJSON(array);
+          for (const node of [json.t, cross]) {
+            if (node.t !== SerovalNodeType.Array || !node.p) {
+              return;
+            }
+            node.p.k[0] = key;
+          }
+          expectRefused(() => fromJSON(json));
+          expectRefused(() => fromCrossJSON(cross, { refs: new Map() }));
+        },
+      ),
+      FUZZ_PARAMETERS,
+    );
+  });
+});
+
 describe('untrusted JSON references', () => {
   it('refuses a reference that comes before its definition', () => {
     fc.assert(
@@ -296,7 +326,7 @@ describe('untrusted JSON references', () => {
     fc.assert(
       fc.property(fc.nat({ max: 1000 }), (id) => {
         // No id is marked, so no id is stored.
-        const node = createArrayNode(0, [], [createIndexedValueNode(id + 1)]);
+        const node = createArrayNode(0, [], [createIndexedValueNode(id + 1)], undefined);
         expectRefused(() => fromJSON({ t: node, f: 127, m: [] }));
         expectRefused(() => fromCrossJSON(node, { refs: new Map() }));
       }),

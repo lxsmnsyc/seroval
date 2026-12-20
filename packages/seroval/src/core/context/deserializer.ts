@@ -1,5 +1,6 @@
 import { decodeArrayBuffer } from '../binary-neutral';
 import { constructError } from '../utils/error';
+import { isArrayIndexKey } from '../utils/array-properties';
 import { ALL_ENABLED, FeatureFlag } from '../compat';
 import type { BigIntTypedArrayValue, TypedArrayValue } from '../constants';
 import {
@@ -91,7 +92,7 @@ function applyObjectFlag(obj: unknown, flag: SerovalObjectFlags): unknown {
 }
 
 type AssignableValue = AggregateError | Error | Iterable<unknown>;
-type AssignableNode = SerovalAggregateErrorNode | SerovalErrorNode;
+type AssignableNode = SerovalAggregateErrorNode | SerovalErrorNode | SerovalArrayNode;
 
 export interface BaseDeserializerContextOptions extends PluginAccessOptions {
   refs?: Map<number, unknown>;
@@ -306,8 +307,25 @@ function deserializeArray(
       result[i] = deserialize(ctx, depth, item);
     }
   }
+  if (node.p) {
+    validateArrayPropertyKeys(node, node.p);
+    deserializeDictionary(ctx, depth, node, result);
+  }
   applyObjectFlag(result, node.o);
   return result;
+}
+
+/**
+ * The properties of an array node are the keys that are not indices. An index
+ * would replace an item, and `length` would resize the array or throw.
+ */
+function validateArrayPropertyKeys(node: SerovalArrayNode, record: SerovalObjectRecordNode): void {
+  validateNodeList(record, record.k);
+  for (const key of record.k) {
+    if (typeof key === 'string' && (key === 'length' || isArrayIndexKey(key))) {
+      throw new SerovalMalformedNodeError(node, 'an array property cannot be an index or length');
+    }
+  }
 }
 
 function assignStringProperty(

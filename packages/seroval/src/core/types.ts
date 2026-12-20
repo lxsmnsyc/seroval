@@ -172,6 +172,8 @@ export interface SerovalArrayNode extends SerovalBaseNode {
   t: SerovalNodeType.Array;
   // items
   a: (SerovalNode | 0)[];
+  // properties that are not indices
+  p: SerovalObjectRecordNode | undefined;
   i: number;
   o: SerovalObjectFlags;
 }

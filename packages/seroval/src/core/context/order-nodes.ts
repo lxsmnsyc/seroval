@@ -149,6 +149,11 @@ function visitChildren(state: OrderState, node: SerovalNode, depth: number): voi
   const next = depth + 1;
   switch (node.t) {
     case SerovalNodeType.Array:
+      visitList(state, node.a, next);
+      if (node.p) {
+        visitRecord(state, node.p, next);
+      }
+      break;
     case SerovalNodeType.Set:
     case SerovalNodeType.Sequence:
     case SerovalNodeType.IteratorFactoryInstance:

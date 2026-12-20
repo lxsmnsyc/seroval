@@ -19,6 +19,7 @@ import {
 } from '../base-primitives';
 import type { BigIntTypedArrayValue, TypedArrayValue } from '../constants';
 import { NIL, SerovalNodeType } from '../constants';
+import { getArrayProperties } from '../utils/array-properties';
 import { SerovalDepthLimitError, SerovalParserError, SerovalUnsupportedTypeError } from '../errors';
 import { FALSE_NODE, NULL_NODE, TRUE_NODE, UNDEFINED_NODE } from '../literals';
 import { type LiveStream, isLiveStream } from '../live-stream';
@@ -176,7 +177,14 @@ async function parseArray(
   id: number,
   current: unknown[],
 ): Promise<SerovalArrayNode> {
-  return createArrayNode(id, current, await parseItems(ctx, depth, current));
+  const nodes = await parseItems(ctx, depth, current);
+  const properties = getArrayProperties(current);
+  return createArrayNode(
+    id,
+    current,
+    nodes,
+    properties ? await parseProperties(ctx, depth, properties) : NIL,
+  );
 }
 
 /**

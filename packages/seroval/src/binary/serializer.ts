@@ -31,6 +31,7 @@ import {
   SYM_ITERATOR,
   SYM_TO_STRING_TAG,
 } from '../core/symbols';
+import { getArrayProperties } from '../core/utils/array-properties';
 import { getErrorConstructor, getErrorOptions } from '../core/utils/error';
 import { getObjectFlag } from '../core/utils/get-object-flag';
 import {
@@ -417,9 +418,34 @@ function serializeArray(ctx: SerializerContext, value: unknown[]) {
   } catch (error) {
     throw addErrorPath(error, i);
   }
+  const properties = getArrayProperties(value);
+  if (properties) {
+    pending += serializeArrayProperties(ctx, id, properties);
+  }
   serializePending(ctx, id, pending);
   serializeObjectFlag(ctx, id, value);
   return id;
+}
+
+// The keys of an array that are not indices. Only string keys, so none of the
+// symbols that `serializeProperties` checks for.
+function serializeArrayProperties(
+  ctx: SerializerContext,
+  id: number,
+  properties: Record<string, unknown>,
+): number {
+  const keys = Object.keys(properties);
+  const len = keys.length;
+  let i = 0;
+  try {
+    for (; i < len; i++) {
+      const key = keys[i];
+      serializeProperty(ctx, id, serialize(ctx, key), properties[key]);
+    }
+  } catch (error) {
+    throw addErrorPath(error, keys[i]);
+  }
+  return len;
 }
 
 function serializeStreamNext(ctx: SerializerContext, depth: number, id: number, value: unknown) {

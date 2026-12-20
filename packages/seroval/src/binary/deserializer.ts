@@ -39,6 +39,7 @@ import {
   SYM_ITERATOR,
   SYM_TO_STRING_TAG,
 } from '../core/symbols';
+import { isArrayIndexKey } from '../core/utils/array-properties';
 import { constructError } from '../core/utils/error';
 import { isForeignThenable, isThenMethod, isThenable } from '../core/utils/thenable';
 import type { Validator } from '../core/validator';
@@ -120,6 +121,8 @@ interface PendingState {
   // The declared length of an Array, which every index must stay below. -1
   // for the other containers.
   length: number;
+  // The `ObjectAssign` nodes received for an Array, which fill no slot.
+  properties: number;
   // Created only when something waits for the container to settle.
   resolver: PromiseConstructorResolver | undefined;
   // Set when the payload that declared the container failed before the
@@ -504,6 +507,7 @@ function deserializeRefOf(
 
 // The serializer only emits properties for these node types.
 const PROPERTY_TARGETS = [
+  SerovalBinaryType.Array,
   SerovalBinaryType.Object,
   SerovalBinaryType.NullConstructor,
   SerovalBinaryType.Error,
@@ -821,6 +825,7 @@ function createPending(ctx: DeserializerContext, id: number, length = -1) {
     resolver: undefined,
     received: 0,
     length,
+    properties: 0,
     queue: undefined,
     failure: undefined,
   });
@@ -877,7 +882,7 @@ function deserializePending(ctx: DeserializerContext) {
     // A reader that decodes many payloads gets a new budget for each, so
     // each hole must also be paid for with a byte of input. Memory then
     // grows with the input, as in JSON mode, which writes every slot.
-    const holes = entry.length - amount;
+    const holes = entry.length - (amount - entry.properties);
     if (holes > 0) {
       const used = ctx.maxArrayLength - ctx.arrayHoles;
       if (holes > ctx.arrayHoles || used + holes > ctx.inputBytes + FREE_ARRAY_HOLES) {
@@ -1127,7 +1132,16 @@ function deserializeObjectAssign(ctx: DeserializerContext) {
     throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.ObjectAssign);
   }
 
-  openAssignment(ctx, SerovalBinaryType.ObjectAssign, object);
+  const entry = openAssignment(ctx, SerovalBinaryType.ObjectAssign, object);
+  if (ctx.refs.types.get(object) === SerovalBinaryType.Array) {
+    // An array only gets the keys that are not indices. An index would fill a
+    // slot without the hole accounting, and `length` would resize the array.
+    const name = getRefSync(ctx, key);
+    if (typeof name !== 'string' || name === 'length' || isArrayIndexKey(name)) {
+      throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.ObjectAssign);
+    }
+    entry.properties++;
+  }
   trackChild(ctx, object, value);
   runAssignment(ctx, object, value, (resolved) => {
     assignProperty(

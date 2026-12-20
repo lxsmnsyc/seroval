@@ -20,7 +20,7 @@ The modes are:
 | `string`, `boolean`, `null`, `undefined` | ✅ | ✅ | ✅ | ✅ |
 | `number`, including `NaN`, `Infinity`, `-Infinity` and `-0` | ✅ | ✅ | ✅ | ✅ |
 | `bigint` | ✅ | ✅ | ✅ | ✅ |
-| `Array`, including sparse arrays | ✅ | ✅ | ✅ | ✅ |
+| `Array`, including sparse arrays and keys that are not indices | ✅ | ✅ | ✅ | ✅ |
 | `Object` and `Object.create(null)` | ✅ | ✅ | ✅ | ✅ |
 | Frozen, sealed and non-extensible objects | ✅ | ✅ | ✅ | ✅ |
 | `Date` | ✅ | ✅ | ✅ | ✅ |

@@ -1,6 +1,7 @@
 // oxlint-disable no-unsafe-type-assertion -- The generator builds and walks values of every type.
 import fc from 'fast-check';
 import 'temporal-polyfill/global';
+import { isArrayIndexKey } from '../../src/core/utils/array-properties';
 
 // Strings that the escaping in `serialize` and `crossSerialize` must handle.
 const TRICKY_STRINGS = [
@@ -210,6 +211,24 @@ function createNullPrototypeObject(entries: Record<string, unknown>): Record<str
   return result;
 }
 
+// An array with keys that are not indices, as `RegExp.prototype.exec` returns.
+// An index key would only fill a slot, or make the array billions of items
+// long, and `length` would resize it. The keys are defined, so `__proto__`
+// becomes an own key and not the prototype.
+function addArrayProperties([items, extras]: [unknown[], Record<string, unknown>]): unknown[] {
+  for (const key of Object.keys(extras)) {
+    if (key !== 'length' && !isArrayIndexKey(key)) {
+      Object.defineProperty(items, key, {
+        value: extras[key],
+        configurable: true,
+        enumerable: true,
+        writable: true,
+      });
+    }
+  }
+  return items;
+}
+
 // Error classes that seroval does not know. A decoded error is a built-in one
 // that carries the class name.
 class CustomError extends Error {}
@@ -344,6 +363,9 @@ function createTree(leaf: fc.Arbitrary<unknown>): fc.Arbitrary<unknown> {
     node: fc.oneof(
       fc.array(tie('tree'), { maxLength: 6 }),
       fc.sparseArray(tie('tree'), { maxLength: 6 }),
+      fc
+        .tuple(fc.sparseArray(tie('tree'), { maxLength: 4 }), createDictionaryArb(tie('tree'), 3))
+        .map(addArrayProperties),
       createDictionaryArb(tie('tree'), 6),
       createDictionaryArb(tie('tree'), 6).map(createNullPrototypeObject),
       fc
