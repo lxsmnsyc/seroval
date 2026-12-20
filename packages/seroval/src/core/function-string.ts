@@ -3,6 +3,9 @@ declare const T: unknown;
 const RETURN = (): unknown => T;
 const SERIALIZED_RETURN = /* @__PURE__ */ RETURN.toString();
 
+// Needs no fallback for stripped source (see `getFunctionSource` in
+// `constructors.ts`): a stripped `toString()` keeps the arrow or `function`
+// head, and either branch below outputs valid code.
 const IS_MODERN = /* @__PURE__ */ SERIALIZED_RETURN.includes('=>');
 
 export function createFunction(parameters: string[], body: string): string {

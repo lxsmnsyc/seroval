@@ -5,6 +5,9 @@ import { createFunctionSourcesPlugin } from './build/function-sources.ts';
 // goes into a shared chunk. Then `seroval`, `seroval/read`, `seroval/write`
 // and `seroval/shared` load the same `Stream`, `Sequence` and error classes,
 // and bundlers can split reading from writing.
+// One plugin for both builds, so the sources are read once.
+const functionSources = createFunctionSourcesPlugin();
+
 const entry = {
   index: 'src/index.ts',
   read: 'src/read.ts',
@@ -19,7 +22,7 @@ export default defineConfig([
     entry,
     platform: 'neutral',
     target: 'es2020',
-    plugins: [createFunctionSourcesPlugin()],
+    plugins: [functionSources],
     dts: true,
     outDir: './dist/dev',
     format: ['esm', 'cjs'],
@@ -31,7 +34,7 @@ export default defineConfig([
     entry,
     platform: 'neutral',
     target: 'es2020',
-    plugins: [createFunctionSourcesPlugin()],
+    plugins: [functionSources],
     dts: true,
 
     format: ['esm', 'cjs'],

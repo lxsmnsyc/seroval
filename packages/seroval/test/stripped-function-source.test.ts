@@ -29,9 +29,15 @@ const SCRIPT = `
 // The cross reference header reads \`self\`, which Node does not define.
 globalThis.self = globalThis;
 const STRIPPED = process.env.STRIPPED;
-Function.prototype.toString = function () {
-  return STRIPPED;
-};
+const toString = Function.prototype.toString;
+Function.prototype.toString = STRIPPED
+  ? function () {
+      return STRIPPED;
+    }
+  : // Intact source, with a marker the output must carry.
+    function () {
+      return toString.call(this).replace(/\}$/, '/*live*/}');
+    };
 
 const seroval = await import(process.env.ENTRY);
 
@@ -127,6 +133,13 @@ const cases = {
 };
 
 const results = {};
+// With intact source, the output must use it instead of the fallback.
+if (!STRIPPED) {
+  const output = await collectStream(new Promise((resolve) => {
+    setTimeout(() => resolve(1));
+  }));
+  results.live = output.join(';').includes('/*live*/');
+}
 for (const [name, run] of Object.entries(cases)) {
   try {
     results[name] = { value: await withTimeout(run()) };
@@ -149,7 +162,7 @@ async function runStripped(entry: string, stripped: string): Promise<unknown> {
   return JSON.parse(stdout);
 }
 
-const EXPECTED = {
+const EXPECTED: Record<string, unknown> = {
   iterable: { value: [1, 2] },
   arrayBuffer: { value: [1, 2, 3] },
   asyncIterable: { value: ['foo', 'bar'] },
@@ -159,11 +172,19 @@ const EXPECTED = {
 };
 
 describe('output when function source is stripped', () => {
-  for (const entry of ['dist/index.js', 'dist/dev/index.js']) {
+  for (const entry of [
+    'dist/index.js',
+    'dist/dev/index.js',
+    'dist/index.cjs',
+    'dist/dev/index.cjs',
+  ]) {
     for (const [form, stripped] of Object.entries(STRIPPED_FORMS)) {
       it(`${entry}, ${form} form`, async () => {
         expect(await runStripped(entry, stripped)).toEqual(EXPECTED);
       });
     }
+    it(`${entry}, intact source is used`, async () => {
+      expect(await runStripped(entry, '')).toEqual({ ...EXPECTED, live: true });
+    });
   }
 });

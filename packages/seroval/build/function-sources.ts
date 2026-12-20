@@ -46,6 +46,7 @@ async function readFunctionSources(): Promise<Map<string, string>> {
   return sources;
 }
 
+// oxlint-disable-next-line import/prefer-default-export -- named like the other helpers.
 export function createFunctionSourcesPlugin(): Rolldown.Plugin {
   let sources: Promise<Map<string, string>> | undefined;
   return {
