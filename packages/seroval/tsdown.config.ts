@@ -6,7 +6,9 @@ import { createFunctionSourcesPlugin } from './build/function-sources.ts';
 // and `seroval/shared` load the same `Stream`, `Sequence` and error classes,
 // and bundlers can split reading from writing.
 // One plugin for both builds, so the sources are read once.
-const functionSources = createFunctionSourcesPlugin();
+const functionSources = createFunctionSourcesPlugin(
+  new URL('./src/core/constructors.ts', import.meta.url),
+);
 
 const entry = {
   index: 'src/index.ts',

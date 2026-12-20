@@ -5,7 +5,7 @@ import type { Stream } from './stream';
 // compiled these functions. Some ahead-of-time compilers drop function source,
 // for example Bun with `--no-compile-function-source`, and `toString()` then
 // returns a body of `{ [native code] }`. The build passes each function's
-// source as `fallback` (see `build/function-sources.ts`) for that case. Every
+// source as `fallback` (see `packages/seroval/build/function-sources.ts`) for that case. Every
 // call must name one exported function, so the build can find it.
 // https://github.com/lxsmnsyc/seroval/issues/416
 const STRIPPED_SOURCE = /\{\s*\[native code\]\s*\}\s*$/;
