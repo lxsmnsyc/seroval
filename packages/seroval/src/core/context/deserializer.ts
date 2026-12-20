@@ -315,9 +315,10 @@ function deserializeArray(
 }
 
 /**
- * The properties of an array node are the keys that are not indices. An index
- * would replace an item, and `length` would resize the array or throw. A key
- * can be a node, so the decoded keys are checked.
+ * The properties of an array node are the string keys that are not indices.
+ * An index would replace an item, and `length` would resize the array or
+ * throw. A symbol such as `Symbol.iterator` would make the array iterate other
+ * values than its items. A key can be a node, so the decoded keys are checked.
  */
 function deserializeArrayProperties(
   ctx: DeserializerContext,
@@ -327,6 +328,9 @@ function deserializeArrayProperties(
   result: unknown[],
 ): void {
   const fields = deserializeProperties(ctx, depth, record, {});
+  if (Object.getOwnPropertySymbols(fields).length > 0) {
+    throw new SerovalMalformedNodeError(node, 'an array property cannot be a symbol');
+  }
   for (const key of Object.keys(fields)) {
     if (key === 'length' || isArrayIndexKey(key)) {
       throw new SerovalMalformedNodeError(node, 'an array property cannot be an index or length');

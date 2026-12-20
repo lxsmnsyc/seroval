@@ -307,6 +307,43 @@ describe('untrusted JSON array properties', () => {
   });
 });
 
+describe('untrusted JSON array symbol keys', () => {
+  it('refuses a symbol key on an array', () => {
+    fc.assert(
+      fc.property(fc.array(valueArb, { maxLength: 3 }), valueArb, (items, value) => {
+        // The encoder sends symbol keys only on objects. Moved onto an array,
+        // they would make it iterate other values than its items. Both come
+        // from one payload, so their ids do not clash.
+        const symbols = {
+          [Symbol.isConcatSpreadable]: false,
+          *[Symbol.iterator]() {
+            yield value;
+          },
+        };
+        const json = toJSON([Object.assign(items, { extra: 1 }), symbols]);
+        const [array, object] = json.t.t === SerovalNodeType.Array ? json.t.a : [];
+        if (
+          !array ||
+          !object ||
+          array.t !== SerovalNodeType.Array ||
+          object.t !== SerovalNodeType.Object
+        ) {
+          return;
+        }
+        const own = array.p;
+        array.p = object.p;
+        object.p = { k: [], v: [] };
+        expectRefused(() => fromJSON(json));
+        // The same payload with the keys back in place decodes.
+        object.p = array.p;
+        array.p = own;
+        expect(() => fromJSON(json)).not.toThrow();
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+});
+
 describe('untrusted JSON references', () => {
   it('refuses a reference that comes before its definition', () => {
     fc.assert(
