@@ -11,6 +11,9 @@ import type { Stream } from 'seroval/shared';
 // (see `packages/seroval/build/function-sources.ts`) for that case. Every
 // call must name one exported function, so the build can find it.
 // https://github.com/lxsmnsyc/seroval/issues/416
+// Keep `getFunctionSource` in step with its copy in
+// `packages/seroval/src/core/constructors.ts`. Plugins cannot import seroval's
+// internals.
 const STRIPPED_SOURCE = /\{\s*\[native code\]\s*\}\s*$/;
 
 function getFunctionSource(fn: (...args: never[]) => unknown, fallback?: string): string {
