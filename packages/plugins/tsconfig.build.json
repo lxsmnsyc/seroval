@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "tests/properties"]
+  "exclude": ["node_modules", "tests/properties", "tsdown.config.ts"]
 }

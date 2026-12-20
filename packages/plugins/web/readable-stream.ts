@@ -1,40 +1,12 @@
 import type { SerovalNode, Stream } from 'seroval/shared';
 import { createPlugin, isStream } from 'seroval/shared';
+import {
+  READABLE_STREAM_FACTORY_CONSTRUCTOR,
+  SERIALIZED_READABLE_STREAM_FACTORY_CONSTRUCTOR,
+} from './factories';
 import { claim } from './validate';
 
 const READABLE_STREAM_FACTORY = {};
-
-// Serialized via toString() — only use method shorthand for nested functions.
-// Their name comes from the property key at runtime, so name-preserving
-// transforms (esbuild keepNames) have nothing to wrap; any other shape gets
-// rewritten to call a bundle-scoped helper that does not exist in the
-// receiving realm. https://github.com/lxsmnsyc/seroval/issues/87
-const READABLE_STREAM_FACTORY_CONSTRUCTOR = (stream: Stream<unknown>): ReadableStream<unknown> =>
-  new ReadableStream({
-    start(controller) {
-      stream.on({
-        next(value) {
-          try {
-            controller.enqueue(value);
-            // oxlint-disable-next-line no-unused-vars -- Serialized via toString(), so the binding stays.
-          } catch (_error) {
-            // no-op
-          }
-        },
-        throw(value) {
-          controller.error(value);
-        },
-        return() {
-          try {
-            controller.close();
-            // oxlint-disable-next-line no-unused-vars -- Serialized via toString(), so the binding stays.
-          } catch (_error) {
-            // no-op
-          }
-        },
-      });
-    },
-  });
 
 const ReadableStreamFactoryPlugin = /* @__PURE__ */ createPlugin<
   object,
@@ -57,7 +29,7 @@ const ReadableStreamFactoryPlugin = /* @__PURE__ */ createPlugin<
     },
   },
   serialize() {
-    return READABLE_STREAM_FACTORY_CONSTRUCTOR.toString();
+    return SERIALIZED_READABLE_STREAM_FACTORY_CONSTRUCTOR;
   },
   deserialize() {
     return READABLE_STREAM_FACTORY;

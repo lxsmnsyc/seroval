@@ -18,6 +18,7 @@
     "esModuleInterop": true,
     "target": "ESNext",
     "useDefineForClassFields": false,
+    "rewriteRelativeImportExtensions": true,
     "types": ["node"]
   }
 }
