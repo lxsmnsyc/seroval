@@ -1,6 +1,20 @@
 import type { Sequence } from './sequence';
 import type { Stream } from './stream';
 
+// Function source, read at load so the output follows how the consumer's build
+// compiled these functions. Some ahead-of-time compilers drop function source,
+// for example Bun with `--no-compile-function-source`, and `toString()` then
+// returns a body of `{ [native code] }`. The build passes each function's
+// source as `fallback` (see `build/function-sources.ts`) for that case. Every
+// call must name one exported function, so the build can find it.
+// https://github.com/lxsmnsyc/seroval/issues/416
+const STRIPPED_SOURCE = /\{\s*\[native code\]\s*\}\s*$/;
+
+function getFunctionSource(fn: (...args: never[]) => unknown, fallback?: string): string {
+  const source = fn.toString();
+  return fallback !== undefined && STRIPPED_SOURCE.test(source) ? fallback : source;
+}
+
 type SpecialPromise = Promise<unknown> & { s?: 1 | 2; v?: unknown };
 
 export interface PromiseConstructorResolver {
@@ -37,9 +51,10 @@ export const PROMISE_FAILURE = (resolver: PromiseConstructorResolver, data: unkn
   resolver.p.v = data;
 };
 
-export const SERIALIZED_PROMISE_CONSTRUCTOR = /* @__PURE__ */ PROMISE_CONSTRUCTOR.toString();
-export const SERIALIZED_PROMISE_SUCCESS = /* @__PURE__ */ PROMISE_SUCCESS.toString();
-export const SERIALIZED_PROMISE_FAILURE = /* @__PURE__ */ PROMISE_FAILURE.toString();
+export const SERIALIZED_PROMISE_CONSTRUCTOR =
+  /* @__PURE__ */ getFunctionSource(PROMISE_CONSTRUCTOR);
+export const SERIALIZED_PROMISE_SUCCESS = /* @__PURE__ */ getFunctionSource(PROMISE_SUCCESS);
+export const SERIALIZED_PROMISE_FAILURE = /* @__PURE__ */ getFunctionSource(PROMISE_FAILURE);
 
 interface StreamListener<T> {
   next(value: T): void;
@@ -226,10 +241,9 @@ export const STREAM_CONSTRUCTOR = (live?: number) => {
 // Indentation is dropped from the output: it only adds bytes. The function must
 // not contain a multi-line string, a template literal or a regular expression
 // that spans a line break, because the replacement would change them.
-export const SERIALIZED_STREAM_CONSTRUCTOR = /* @__PURE__ */ STREAM_CONSTRUCTOR.toString().replace(
-  /\n\s+/g,
-  '\n',
-);
+export const SERIALIZED_STREAM_CONSTRUCTOR = /* @__PURE__ */ getFunctionSource(
+  STREAM_CONSTRUCTOR,
+).replace(/\n\s+/g, '\n');
 
 // Serialized via toString() — nested functions must be shorthand methods
 // (see STREAM_CONSTRUCTOR).
@@ -261,7 +275,8 @@ export const ITERATOR_CONSTRUCTOR =
     return instance;
   };
 
-export const SERIALIZED_ITERATOR_CONSTRUCTOR = /* @__PURE__ */ ITERATOR_CONSTRUCTOR.toString();
+export const SERIALIZED_ITERATOR_CONSTRUCTOR =
+  /* @__PURE__ */ getFunctionSource(ITERATOR_CONSTRUCTOR);
 
 // Serialized via toString() — nested functions must be shorthand methods
 // (see STREAM_CONSTRUCTOR). `next` reports a stream error through a rejected
@@ -358,8 +373,9 @@ export const ASYNC_ITERATOR_CONSTRUCTOR =
     return instance;
   };
 
-export const SERIALIZED_ASYNC_ITERATOR_CONSTRUCTOR =
-  /* @__PURE__ */ ASYNC_ITERATOR_CONSTRUCTOR.toString();
+export const SERIALIZED_ASYNC_ITERATOR_CONSTRUCTOR = /* @__PURE__ */ getFunctionSource(
+  ASYNC_ITERATOR_CONSTRUCTOR,
+);
 
 export const ARRAY_BUFFER_CONSTRUCTOR = (b64: string): ArrayBuffer => {
   const decoded = atob(b64);
@@ -372,4 +388,4 @@ export const ARRAY_BUFFER_CONSTRUCTOR = (b64: string): ArrayBuffer => {
 };
 
 export const SERIALIZED_ARRAY_BUFFER_CONSTRUCTOR =
-  /* @__PURE__ */ ARRAY_BUFFER_CONSTRUCTOR.toString();
+  /* @__PURE__ */ getFunctionSource(ARRAY_BUFFER_CONSTRUCTOR);

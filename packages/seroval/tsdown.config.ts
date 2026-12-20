@@ -1,4 +1,5 @@
 import { defineConfig } from 'tsdown';
+import { createFunctionSourcesPlugin } from './build/function-sources.ts';
 
 // Each entry point is built in one pass, so code that two entry points use
 // goes into a shared chunk. Then `seroval`, `seroval/read`, `seroval/write`
@@ -18,6 +19,7 @@ export default defineConfig([
     entry,
     platform: 'neutral',
     target: 'es2020',
+    plugins: [createFunctionSourcesPlugin()],
     dts: true,
     outDir: './dist/dev',
     format: ['esm', 'cjs'],
@@ -29,6 +31,7 @@ export default defineConfig([
     entry,
     platform: 'neutral',
     target: 'es2020',
+    plugins: [createFunctionSourcesPlugin()],
     dts: true,
 
     format: ['esm', 'cjs'],

@@ -99,6 +99,8 @@ seroval does not keep payloads compatible across versions. A minor release can c
 
 seroval runs anywhere modern JavaScript runs: Node.js 20 or later, Deno, Bun, browsers and edge runtimes. It has no dependencies.
 
+The JavaScript output reads the source of a few of seroval's functions with `toString()`, so it follows the syntax your build compiled them to. When a compiler drops function source, such as Bun with `--no-compile-function-source`, seroval uses a minified copy of that source from its own build instead. A plugin whose `serialize` returns a function's `toString()` needs its own fallback for that case.
+
 ## Package resolution
 
 The `seroval` package has ESM and CommonJS builds, and a `development` build with full error messages. Bundlers pick the right one through the package's export conditions:
