@@ -1,7 +1,6 @@
 // oxlint-disable no-unsafe-type-assertion -- The generator builds and walks values of every type.
 import fc from 'fast-check';
 import 'temporal-polyfill/global';
-import { isArrayIndexKey } from '../../src/core/utils/array-properties';
 
 // Strings that the escaping in `serialize` and `crossSerialize` must handle.
 const TRICKY_STRINGS = [
@@ -209,6 +208,13 @@ function createNullPrototypeObject(entries: Record<string, unknown>): Record<str
     result[key] = entries[key];
   }
   return result;
+}
+
+// The plugins and transport suites import this file, so it reads no seroval
+// source.
+function isArrayIndexKey(key: string): boolean {
+  const index = Number(key);
+  return index >>> 0 === index && index !== 4_294_967_295 && String(index) === key;
 }
 
 // An array with keys that are not indices, as `RegExp.prototype.exec` returns.
