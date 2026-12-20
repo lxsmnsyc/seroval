@@ -418,34 +418,15 @@ function serializeArray(ctx: SerializerContext, value: unknown[]) {
   } catch (error) {
     throw addErrorPath(error, i);
   }
+  // The keys that are not indices close the array with its items.
   const properties = getArrayProperties(value);
   if (properties) {
-    pending += serializeArrayProperties(ctx, id, properties);
+    serializeProperties(ctx, id, properties, pending);
+  } else {
+    serializePending(ctx, id, pending);
   }
-  serializePending(ctx, id, pending);
   serializeObjectFlag(ctx, id, value);
   return id;
-}
-
-// The keys of an array that are not indices. Only string keys, so none of the
-// symbols that `serializeProperties` checks for.
-function serializeArrayProperties(
-  ctx: SerializerContext,
-  id: number,
-  properties: Record<string, unknown>,
-): number {
-  const keys = Object.keys(properties);
-  const len = keys.length;
-  let i = 0;
-  try {
-    for (; i < len; i++) {
-      const key = keys[i];
-      serializeProperty(ctx, id, serialize(ctx, key), properties[key]);
-    }
-  } catch (error) {
-    throw addErrorPath(error, keys[i]);
-  }
-  return len;
 }
 
 function serializeStreamNext(ctx: SerializerContext, depth: number, id: number, value: unknown) {
@@ -683,12 +664,15 @@ function serializeProperty(ctx: SerializerContext, id: number, key: number, valu
   writePairNode(ctx, SerovalBinaryType.ObjectAssign, id, key, serialized);
 }
 
-function serializeProperties(ctx: SerializerContext, id: number, properties: object) {
+// Sends the properties, then the `Pending` node, which also counts the
+// `assigned` nodes the caller already sent, such as an array's items.
+function serializeProperties(ctx: SerializerContext, id: number, properties: object, assigned = 0) {
   const keys = Object.keys(properties);
-  let pending = keys.length;
+  const len = keys.length;
+  let pending = assigned + len;
   let i = 0;
   try {
-    for (; i < pending; i++) {
+    for (; i < len; i++) {
       const key = keys[i];
       serializeProperty(ctx, id, serialize(ctx, key), (properties as Record<string, unknown>)[key]);
     }

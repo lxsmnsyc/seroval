@@ -92,7 +92,7 @@ function applyObjectFlag(obj: unknown, flag: SerovalObjectFlags): unknown {
 }
 
 type AssignableValue = AggregateError | Error | Iterable<unknown>;
-type AssignableNode = SerovalAggregateErrorNode | SerovalErrorNode;
+type AssignableNode = SerovalAggregateErrorNode | SerovalErrorNode | SerovalArrayNode;
 
 export interface BaseDeserializerContextOptions extends PluginAccessOptions {
   refs?: Map<number, unknown>;
@@ -307,9 +307,7 @@ function deserializeArray(
       result[i] = deserialize(ctx, depth, item);
     }
   }
-  if (node.p) {
-    deserializeArrayProperties(ctx, depth, node, node.p, result);
-  }
+  deserializeDictionary(ctx, depth, node, result);
   applyObjectFlag(result, node.o);
   return result;
 }
@@ -320,14 +318,10 @@ function deserializeArray(
  * throw. A symbol such as `Symbol.iterator` would make the array iterate other
  * values than its items. A key can be a node, so the decoded keys are checked.
  */
-function deserializeArrayProperties(
-  ctx: DeserializerContext,
-  depth: number,
+function validateArrayFields(
   node: SerovalArrayNode,
-  record: SerovalObjectRecordNode,
-  result: unknown[],
+  fields: Record<string | symbol, unknown>,
 ): void {
-  const fields = deserializeProperties(ctx, depth, record, {});
   if (Object.getOwnPropertySymbols(fields).length > 0) {
     throw new SerovalMalformedNodeError(node, 'an array property cannot be a symbol');
   }
@@ -336,7 +330,6 @@ function deserializeArrayProperties(
       throw new SerovalMalformedNodeError(node, 'an array property cannot be an index or length');
     }
   }
-  Object.defineProperties(result, Object.getOwnPropertyDescriptors(fields));
 }
 
 function assignStringProperty(
@@ -574,6 +567,9 @@ function deserializeDictionary<T extends AssignableValue>(
 ): T {
   if (node.p) {
     const fields = deserializeProperties(ctx, depth, node.p, {});
+    if (node.t === SerovalNodeType.Array) {
+      validateArrayFields(node, fields);
+    }
     Object.defineProperties(result, Object.getOwnPropertyDescriptors(fields));
   }
   return result;
