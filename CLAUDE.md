@@ -54,7 +54,8 @@ The fast-check property tests are in `packages/seroval/test/properties`, `packag
 
 ## Branches and releases
 
-- `main` holds the released line. A minor release is prepared on `release/<version>` (now `release/1.9.0`). Its pull requests target that branch, and it merges into `main` before the version PR.
+- `main` holds the released line. A minor release may be prepared on `release/<version>`. While one is open, pull requests target it, and it merges into `main` before the version PR. With none open, pull requests target `main`. Check with `git branch -r`.
+- `release/1.8.x` takes security fixes only. Other fixes are not backported.
 - When merging a release branch into `main`, or `main` into a release branch, keep every hunk from both sides. Never take one side whole.
 - Pull requests open as drafts. CI skips drafts and runs once they are marked ready. Wait until CI has seen the last push before `gh pr ready`, or the run is cancelled.
 - Add a changeset (`pnpm cs:add`) for any change users see: `patch` for fixes, `minor` for new features. Skip it for tests, docs, CI, benchmarks and unreleased features.
