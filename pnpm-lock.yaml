@@ -282,6 +282,9 @@ importers:
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.6
+      fast-check:
+        specifier: ^4.10.2
+        version: 4.10.2
       seroval:
         specifier: workspace:*
         version: link:../seroval
