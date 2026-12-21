@@ -1,6 +1,6 @@
 {
   "name": "@seroval/rpc",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": false,
   "description": "Typed calls in both directions over a message transport",
   "keywords": [
