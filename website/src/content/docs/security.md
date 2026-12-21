@@ -17,7 +17,7 @@ seroval has two ways to rebuild a value, with very different trust requirements:
 - `createCrossDeserializer`
 - `binary.deserialize`
 
-These reject unknown node types, constructor names and constants. They never return a value with a `then` method, other than a native `Promise`, so awaiting a decoded value runs no function that the payload chose. They reject an object whose `then` is a function, and a registered value or plugin result that has a `then` method. They define reserved property names such as `__proto__` as own properties instead of assigning them. The JSON functions limit nesting with `depthLimit`, and the size of each buffer with [`maxBase64Length`](./binary-data.md#json-decoding-limits).
+These reject unknown node types, constructor names and constants. They never return a value with a `then` method, other than a native `Promise`, so awaiting a decoded value runs no function that the payload chose. They reject an object whose `then` is a function, and a registered value or plugin result that has a `then` method. They define reserved property names such as `__proto__` as own properties instead of assigning them. The JSON functions limit nesting with `depthLimit`, and the size of each buffer with [`maxBase64Length`](./binary-data.md#json-decoding-limits). They also reject a node id far past the ids declared before it, so a payload cannot pick ids that make the reference tables slow.
 
 `binary.deserialize` limits the length of typed arrays, `ArrayBuffer`s and `RegExp` patterns, but not the size of the whole input. Limit the input size in your transport. Treat any call to its `onError` as a failed payload. See [Untrusted input](./binary-mode.md#untrusted-input).
 

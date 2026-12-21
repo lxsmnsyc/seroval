@@ -1,5 +1,11 @@
 # seroval
 
+## 1.9.5
+
+### Patch Changes
+
+- 44a94cf: Reject node ids far past the ids declared before them in `fromJSON`, `fromCrossJSON` and binary `deserialize`.
+
 ## 1.9.4
 
 ### Patch Changes

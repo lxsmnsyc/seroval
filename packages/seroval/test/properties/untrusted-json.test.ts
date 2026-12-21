@@ -1,5 +1,6 @@
 // oxlint-disable no-unsafe-type-assertion -- The fuzzer hands malformed input to the decoders on purpose.
 import fc from 'fast-check';
+import { ID_RANGE_FLOOR } from '../../src/core/id-range';
 import { describe, expect, it } from 'vitest';
 import {
   SerovalAbortedError,
@@ -41,6 +42,7 @@ import {
   asyncRootArb,
   buildAsyncValue,
   countReferenceCalls,
+  findDifference,
   valueArb,
 } from './source';
 
@@ -373,6 +375,62 @@ describe('untrusted JSON references', () => {
         expectRefused(() => fromJSON({ t: node, f: 127, m: [] }));
         expectRefused(() => fromCrossJSON(node, { refs: new Map() }));
       }),
+      FUZZ_PARAMETERS,
+    );
+  });
+});
+
+/** Adds `offset` to every id in a payload: node ids, references and marks. */
+function shiftIds<T>(payload: T, offset: number): T {
+  const copy = structuredClone(payload);
+  const stack: unknown[] = [copy];
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (typeof item !== 'object' || item === null) {
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    if (typeof record.t === 'number' && typeof record.i === 'number') {
+      record.i += offset;
+    }
+    for (const key of Object.keys(record)) {
+      stack.push(record[key]);
+    }
+  }
+  const json = copy as { m?: unknown };
+  if (Array.isArray(json.m)) {
+    json.m = (json.m as number[]).map((id) => id + offset);
+  }
+  return copy;
+}
+
+// Every id from this one on is too far for a payload that declares no other id.
+const FIRST_FAR_ID = ID_RANGE_FLOOR;
+
+describe('untrusted JSON ids', () => {
+  it('reads ids that stay close to the ids declared before them', () => {
+    fc.assert(
+      fc.property(valueArb, fc.nat({ max: 1000 }), (value, offset) => {
+        expect(findDifference(fromJSON(shiftIds(toJSON(value), offset)), value)).toBeUndefined();
+        const cross = fromCrossJSON(shiftIds(toCrossJSON(value), offset), { refs: new Map() });
+        expect(findDifference(cross, value)).toBeUndefined();
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+
+  it('refuses ids far past the ids declared before them', () => {
+    fc.assert(
+      fc.property(
+        valueArb.filter((value) => toJSON(value).t.i !== undefined),
+        fc.integer({ min: FIRST_FAR_ID, max: 2 ** 40 }),
+        (value, offset) => {
+          expectRefused(() => fromJSON(shiftIds(toJSON(value), offset)));
+          expectRefused(() =>
+            fromCrossJSON(shiftIds(toCrossJSON(value), offset), { refs: new Map() }),
+          );
+        },
+      ),
       FUZZ_PARAMETERS,
     );
   });

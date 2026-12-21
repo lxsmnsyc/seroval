@@ -30,6 +30,7 @@ import {
   SerovalUnknownBinaryTypeError,
 } from '../core/errors';
 import type { PluginWithBinaryMode } from '../core/plugin';
+import { isIdInRange } from '../core/id-range';
 import { getReference } from '../core/reference';
 import { createSequence, type Sequence, sequenceToIterator } from '../core/sequence';
 import { Stream, streamToAsyncIterable } from '../core/stream';
@@ -456,6 +457,11 @@ function upsert(ctx: DeserializerContext, id: number, value: unknown) {
 function deserializeId(ctx: DeserializerContext, type: SerovalBinaryType): number {
   // parse ID
   const id = deserializeUint(ctx);
+  // Ids stay close to the count already declared, so that input cannot pick
+  // ids that share one bucket of the tables keyed by id.
+  if (!isIdInRange(id, ctx.refs.types.size)) {
+    throw new SerovalMalformedBinaryTypeError(type);
+  }
   // An id is declared once. Redeclaring it would swap the value behind refs
   // that were already validated against the first declaration.
   if (ctx.refs.types.has(id)) {

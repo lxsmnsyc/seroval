@@ -73,6 +73,7 @@ import type {
 import type { Validator } from '../validator';
 import { isValidKey, isValidSymbol } from '../utils/valid-properties';
 import { isForeignThenable, isThenMethod, isThenable } from '../utils/thenable';
+import { isIdInRange } from '../id-range';
 
 const DEFAULT_MAX_BASE64_LENGTH = 1_000_000; // ~0.75MB decoded
 const MAX_BIGINT_LENGTH = 10_000;
@@ -126,6 +127,8 @@ export interface BaseDeserializerContext extends PluginAccessOptions {
    * value is built.
    */
   settlements: PromiseSettlement[];
+  // Ids declared in `refs` so far, counting earlier payloads that share it.
+  declaredIds: number;
 }
 
 interface PromiseSettlement {
@@ -176,6 +179,7 @@ export function createBaseDeserializerContext(
     maxBase64Length,
     regexpPropertyEscapes: MAX_REGEXP_PROPERTY_ESCAPES,
     settlements: [],
+    declaredIds: refs.size,
   };
 }
 
@@ -186,9 +190,48 @@ export interface VanillaDeserializerContextOptions extends Omit<
   markedRefs: number[] | Set<number>;
 }
 
+interface MarkedIds {
+  has(id: number): boolean;
+}
+
+/**
+ * Keeps the marked ids sorted and searches them. They come from the input,
+ * so they are not hashed: see `isIdInRange`.
+ */
+function createMarkedIds(source: Iterable<number>): MarkedIds {
+  const ids: number[] = [];
+  for (const id of source) {
+    ids.push(id);
+  }
+  ids.sort(compareNumbers);
+  return {
+    has(id) {
+      let low = 0;
+      let high = ids.length - 1;
+      while (low <= high) {
+        const middle = (low + high) >>> 1;
+        const value = ids[middle];
+        if (value === id) {
+          return true;
+        }
+        if (value < id) {
+          low = middle + 1;
+        } else {
+          high = middle - 1;
+        }
+      }
+      return false;
+    },
+  };
+}
+
+function compareNumbers(a: number, b: number): number {
+  return a - b;
+}
+
 export interface VanillaDeserializerContext {
   base: BaseDeserializerContext;
-  marked: Set<number>;
+  marked: MarkedIds;
 }
 
 export function createVanillaDeserializerContext(
@@ -196,7 +239,7 @@ export function createVanillaDeserializerContext(
 ): VanillaDeserializerContext {
   return {
     base: createBaseDeserializerContext(options),
-    marked: new Set(options.markedRefs),
+    marked: createMarkedIds(options.markedRefs),
   };
 }
 
@@ -228,9 +271,13 @@ function guardIndexedValue(ctx: BaseDeserializerContext, id: number): void {
   if (id < 0 || !Number.isInteger(id)) {
     throw new SerovalMalformedNodeError(node, 'id must be a non-negative integer');
   }
+  if (!isIdInRange(id, ctx.declaredIds)) {
+    throw new SerovalMalformedNodeError(node, 'id is too far past the ids declared before it');
+  }
   if (ctx.refs.has(id)) {
     throw new SerovalConflictedNodeIdError(node);
   }
+  ctx.declaredIds++;
 }
 
 const ignoreRejection = (): void => {};
