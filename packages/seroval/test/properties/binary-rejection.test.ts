@@ -115,3 +115,35 @@ describe('binary references', () => {
     );
   });
 });
+
+describe('binary array properties', () => {
+  // A key the encoder never sends on an array: an index would fill a slot, and
+  // `length` would resize the array. It replaces a key of the same length.
+  const keyArb = fc.oneof(
+    fc.constant('length'),
+    fc.nat({ max: 999_999 }).map((index) => String(index).padStart(6, '1')),
+  );
+
+  it('refuses an array property that is an index or length', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(valueArb, { maxLength: 3 }),
+        valueArb,
+        keyArb,
+        async (items, rest, key) => {
+          // The array comes first, so its key is the first string with these bytes.
+          const placeholder = 'qQ_kz_';
+          const bytes = await encode([Object.assign(items, { [placeholder]: 1 }), rest]);
+          const at = indexOfBytes(bytes, new TextEncoder().encode(placeholder));
+          expect(at).toBeGreaterThanOrEqual(0);
+          const changed = bytes.slice();
+          changed.set(new TextEncoder().encode(key), at);
+          await expect(
+            settleWithin(decode([changed], { onError() {} }), 'decode'),
+          ).rejects.toBeInstanceOf(SerovalError);
+        },
+      ),
+      FUZZ_PARAMETERS,
+    );
+  });
+});

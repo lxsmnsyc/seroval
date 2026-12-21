@@ -19,6 +19,7 @@ import {
 } from '../base-primitives';
 import type { BigIntTypedArrayValue, TypedArrayValue } from '../constants';
 import { NIL, SerovalNodeType } from '../constants';
+import { getArrayProperties } from '../utils/array-properties';
 import { SerovalDepthLimitError, SerovalParserError, SerovalUnsupportedTypeError } from '../errors';
 import { FALSE_NODE, NULL_NODE, TRUE_NODE, UNDEFINED_NODE } from '../literals';
 import { type LiveStream, isLiveStream } from '../live-stream';
@@ -215,7 +216,13 @@ function parseArray(
   } catch (error) {
     throw addErrorPath(error, i);
   }
-  return createArrayNode(id, current, nodes);
+  const properties = getArrayProperties(current);
+  return createArrayNode(
+    id,
+    current,
+    nodes,
+    properties ? parseProperties(ctx, depth, properties) : NIL,
+  );
 }
 
 /**

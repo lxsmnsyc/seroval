@@ -31,6 +31,7 @@ import {
   SYM_ITERATOR,
   SYM_TO_STRING_TAG,
 } from '../core/symbols';
+import { getArrayProperties } from '../core/utils/array-properties';
 import { getErrorConstructor, getErrorOptions } from '../core/utils/error';
 import { getObjectFlag } from '../core/utils/get-object-flag';
 import {
@@ -417,7 +418,13 @@ function serializeArray(ctx: SerializerContext, value: unknown[]) {
   } catch (error) {
     throw addErrorPath(error, i);
   }
-  serializePending(ctx, id, pending);
+  // The keys that are not indices close the array with its items.
+  const properties = getArrayProperties(value);
+  if (properties) {
+    serializeProperties(ctx, id, properties, pending);
+  } else {
+    serializePending(ctx, id, pending);
+  }
   serializeObjectFlag(ctx, id, value);
   return id;
 }
@@ -657,12 +664,15 @@ function serializeProperty(ctx: SerializerContext, id: number, key: number, valu
   writePairNode(ctx, SerovalBinaryType.ObjectAssign, id, key, serialized);
 }
 
-function serializeProperties(ctx: SerializerContext, id: number, properties: object) {
+// Sends the properties, then the `Pending` node, which also counts the
+// `assigned` nodes the caller already sent, such as an array's items.
+function serializeProperties(ctx: SerializerContext, id: number, properties: object, assigned = 0) {
   const keys = Object.keys(properties);
-  let pending = keys.length;
+  const len = keys.length;
+  let pending = assigned + len;
   let i = 0;
   try {
-    for (; i < pending; i++) {
+    for (; i < len; i++) {
       const key = keys[i];
       serializeProperty(ctx, id, serialize(ctx, key), (properties as Record<string, unknown>)[key]);
     }

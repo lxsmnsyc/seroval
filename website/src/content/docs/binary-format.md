@@ -390,13 +390,15 @@ Type `7` (`07`). 13 bytes.
 | Offset | Field | Type | Description |
 | --- | --- | --- | --- |
 | 0 | type | `byte` | `7` |
-| 1 | target | `ref` to `Object`, `NullConstructor`, `Error` or `AggregateError` | The object to change. |
+| 1 | target | `ref` to `Object`, `NullConstructor`, `Error`, `AggregateError` or `Array` | The object to change. |
 | 5 | key | `ref` to `String` or `WKSymbol` | The property key. |
 | 9 | value | `ref` | The property value. |
 
 Sets the property `key` of `target` to `value`.
 
 **Sent:** after the nodes of `key` and `value`, before the target's `Pending` node. The serializer only sends four symbol keys: `Symbol.iterator`, `Symbol.asyncIterator`, `Symbol.isConcatSpreadable` and `Symbol.toStringTag`.
+
+**Rules:** when `target` is an `Array`, `key` is a `String` that is not an array index or `length`.
 
 **Rules:** when `key` is `then`, `value` is not a function.
 
@@ -469,7 +471,7 @@ Type `10` (`0A`). 9 bytes.
 | 1 | id | `id` | The new value. |
 | 5 | length | `uint` | The array's `length`. |
 
-Declares an array of `length` elements. `ArrayAssign` nodes set its elements. A hole in a sparse array is never assigned, so `length` can be larger than the number of `ArrayAssign` nodes.
+Declares an array of `length` elements. `ArrayAssign` nodes set its elements. A hole in a sparse array is never assigned, so `length` can be larger than the number of `ArrayAssign` nodes. Own enumerable keys that are not indices, such as the `index` and `input` of a `RegExp.prototype.exec` result, follow as [`ObjectAssign`](#objectassign) nodes, before the array's `Pending` node.
 
 **Rules:** `length` is at most `maxArrayLength`, 1,000,000 by default. The holes of all the arrays in a payload together number at most `maxArrayLength`, and at most 64 more than the bytes the payload has sent when each array's `Pending` node is read.
 
