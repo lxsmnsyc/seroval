@@ -158,18 +158,30 @@ function isCanonicalKey(key: unknown): key is string {
   return Number.isSafeInteger(id) && id >= 0 && String(id) === key;
 }
 
+const DEFAULT_ERROR_MESSAGE = 'The call failed.';
+
+/**
+ * The message of an error, which can be any value, such as the reason of a
+ * promise the other end sent. A field is read only when it is a string:
+ * converting another value would call its `toString`, or throw when it has none.
+ */
 function describeMessage(error: unknown): string {
-  if (typeof error === 'object' && error !== null && 'message' in error) {
-    return String(error.message);
+  if ((typeof error === 'object' && error !== null) || typeof error === 'function') {
+    const message = (error as { message?: unknown }).message;
+    return typeof message === 'string' ? message : DEFAULT_ERROR_MESSAGE;
   }
+  // A primitive has no method of its own to call.
   return String(error);
 }
 
 /** The only parts of an error that cross: `name` and `message`. */
-function describeError(error: unknown): { name: string; message: string } {
+export function describeError(error: unknown): { name: string; message: string } {
   let name = 'Error';
-  if (typeof error === 'object' && error !== null && 'name' in error) {
-    name = String(error.name);
+  if ((typeof error === 'object' && error !== null) || typeof error === 'function') {
+    const value = (error as { name?: unknown }).name;
+    if (typeof value === 'string') {
+      name = value;
+    }
   }
   return { name, message: describeMessage(error) };
 }
