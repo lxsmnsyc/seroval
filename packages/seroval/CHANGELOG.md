@@ -1,5 +1,11 @@
 # seroval
 
+## 1.8.10
+
+### Patch Changes
+
+- 69a1842: Reject node ids far past the ids declared before them in `fromJSON` and `fromCrossJSON`.
+
 ## 1.8.9
 
 ### Patch Changes

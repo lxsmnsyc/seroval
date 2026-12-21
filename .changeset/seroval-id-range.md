@@ -1,5 +1,0 @@
----
-'seroval': patch
----
-
-Reject node ids far past the ids declared before them in `fromJSON` and `fromCrossJSON`.
