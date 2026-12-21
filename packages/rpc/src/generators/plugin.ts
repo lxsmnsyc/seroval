@@ -30,12 +30,30 @@ export function isRemoteGenerator(value: object): boolean {
   return REMOTE_GENERATORS.has(value);
 }
 
-function isNativeGenerator(value: unknown): value is AnyGenerator {
+function* createSampleGenerator(): Generator<never, void> {}
+async function* createSampleAsyncGenerator(): AsyncGenerator<never, void> {}
+
+/** Returns the built-in prototype that every generator from `create` inherits. */
+function getGeneratorPrototype(create: () => object): object {
+  // A generator object inherits from its function's `prototype`, which
+  // inherits from the shared prototype.
+  return Object.getPrototypeOf(Object.getPrototypeOf(create()) as object) as object;
+}
+
+// Generators are found by their prototype, not their tag: any object can carry
+// a tag, and the other end can send such an object.
+const GENERATOR_PROTOTYPE = getGeneratorPrototype(createSampleGenerator);
+const ASYNC_GENERATOR_PROTOTYPE = getGeneratorPrototype(createSampleAsyncGenerator);
+
+export function isNativeGenerator(value: unknown): value is AnyGenerator {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
-  const tag = Object.prototype.toString.call(value);
-  return tag === '[object Generator]' || tag === '[object AsyncGenerator]';
+  return (
+    REMOTE_GENERATORS.has(value) ||
+    Object.prototype.isPrototypeOf.call(GENERATOR_PROTOTYPE, value) ||
+    Object.prototype.isPrototypeOf.call(ASYNC_GENERATOR_PROTOTYPE, value)
+  );
 }
 
 function isChannelId(value: unknown): value is number {

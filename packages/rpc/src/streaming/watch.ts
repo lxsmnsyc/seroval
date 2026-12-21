@@ -140,7 +140,15 @@ function wrapStream(watch: Watch, stream: AsyncIterable<unknown>): void {
   }
 }
 
-/** The objects inside `value` that a stream can hide in. */
+function isPlainObject(value: object): boolean {
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * The objects inside `value` that a stream can hide in. Other objects are not
+ * opened: listing a typed array would copy every element of it.
+ */
 function* children(value: object): Generator<unknown, void> {
   if (Array.isArray(value)) {
     yield* value;
@@ -151,7 +159,7 @@ function* children(value: object): Generator<unknown, void> {
     }
   } else if (value instanceof Set) {
     yield* value;
-  } else {
+  } else if (isPlainObject(value)) {
     yield* Object.values(value);
   }
 }

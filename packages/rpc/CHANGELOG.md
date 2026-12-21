@@ -1,5 +1,11 @@
 # @seroval/rpc
 
+## 0.1.2
+
+### Patch Changes
+
+- 2313eef: Harden how endpoints handle values received from the other end.
+
 ## 0.1.1
 
 ### Patch Changes
