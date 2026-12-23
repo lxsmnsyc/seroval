@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   crossSerializeAsync,
   crossSerializeStream,
@@ -11,6 +11,7 @@ import {
   toCrossJSONStream,
   toJSONAsync,
 } from '../../src';
+import { streamCross as readStream } from '../utils/cross';
 import { FUZZ_PARAMETERS } from './arbitraries';
 import type { AsyncRoot } from './async-values';
 import { decode, encode } from './binary';
@@ -109,6 +110,30 @@ describe('async round trip', () => {
       );
     });
   }
+
+  it('lets a later chunk refer to a mapped array, a row and a nested object', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 64, max: 120 }),
+        fc.nat(),
+        fc.boolean(),
+        async (length, pick, scoped) => {
+          const rows = Array.from({ length }, (_, id) => ({ id, child: { id } }));
+          const index = pick % length;
+          const row = rows[index];
+          const source = { rows, later: Promise.resolve({ rows, row, child: row.child }) };
+          const copy = await readStream<typeof source>(source, {
+            scopeId: scoped ? 'app' : undefined,
+          });
+          const later = await copy.later;
+          expect(later.rows).toBe(copy.rows);
+          expect(later.row).toBe(copy.rows[index]);
+          expect(later.child).toBe(copy.rows[index].child);
+        },
+      ),
+      FUZZ_PARAMETERS,
+    );
+  });
 
   it('binary serialize and deserialize', async () => {
     await fc.assert(
