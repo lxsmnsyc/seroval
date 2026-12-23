@@ -70,6 +70,24 @@ async function checkBinary(api: API): Promise<void> {
 }
 
 describe('built package exports (run build first)', () => {
+  // V8 stores such a file as two-byte text, and `toString()` on its functions carries that into the output.
+  it('emits no characters outside Latin-1', async () => {
+    const affected: string[] = [];
+    for (const mode of ['', 'dev/']) {
+      const dir = new URL(`../dist/${mode}`, import.meta.url);
+      for (const file of await readdir(dir)) {
+        if (!/\.c?js$/.test(file)) {
+          continue;
+        }
+        const code = await readFile(new URL(file, dir), 'utf8');
+        if (/[\u0100-\uffff]/.test(code)) {
+          affected.push(mode + file);
+        }
+      }
+    }
+    expect(affected).toEqual([]);
+  });
+
   it('does not emit internal top-level class declarations in ESM bundles', async () => {
     const runtimeExports = await import('../dist/index.js');
     for (const mode of ['', 'dev/']) {
