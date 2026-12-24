@@ -173,6 +173,37 @@ describe('binary decoder checks', () => {
     expect((await settled).status).toBe('rejected');
   });
 
+  it('rejects a second assignment to an object key already set', async () => {
+    // The serializer writes each key once. A repeat would let a later node
+    // overwrite a value that was already read or validated.
+    const { settled } = feed([
+      preamble(),
+      stringNode(2, 'k'),
+      numberNode(3, 1),
+      numberNode(4, 2),
+      objectNode(1),
+      objectAssign(1, 2, 3),
+      objectAssign(1, 2, 4),
+      pending(1, 2),
+      root(1),
+    ]);
+    expect((await settled).status).toBe('rejected');
+  });
+
+  it('rejects a second assignment to an array index already set', async () => {
+    const { settled } = feed([
+      preamble(),
+      numberNode(3, 1),
+      numberNode(4, 2),
+      arrayNode(1, 1),
+      arrayAssign(1, 0, 3),
+      arrayAssign(1, 0, 4),
+      pending(1, 2),
+      root(1),
+    ]);
+    expect((await settled).status).toBe('rejected');
+  });
+
   it('rejects a second Pending for the same container', async () => {
     const { settled } = feed([preamble(), objectNode(1), pending(1, 0), pending(1, 0), root(1)]);
     expect((await settled).status).toBe('rejected');
@@ -788,6 +819,76 @@ describe('binary decoder integrity', () => {
     });
     await expect(result).rejects.toThrow();
     expect(errors[0]).toBeInstanceOf(SerovalMalformedBinaryTypeError);
+  });
+
+  it('does not call a registered function when a plugin field is assigned twice', async () => {
+    // A plugin that validates a field and then reads it again after an await
+    // (as the File and Blob plugins do with `name` and `type`) must never see
+    // a different value the second time. The decoder refuses the repeat
+    // assignment before the plugin runs, so the value a later node points the
+    // field at is never read or converted.
+    let gadgetCalls = 0;
+    createReference('hardening:field-swap', function (this: { tag?: string }): string {
+      gadgetCalls++;
+      return this && this.tag ? this.tag : 'called';
+    });
+    const Probe = createPlugin<
+      { read: unknown },
+      Record<string, never>,
+      { name: unknown; buffer: Promise<unknown> }
+    >({
+      tag: 'FieldProbe',
+      test: () => false,
+      parse: {},
+      serialize: () => '',
+      deserialize: () => ({ read: undefined }),
+      binary: {
+        serialize: () => ({ name: '', buffer: Promise.resolve(0) }),
+        validate: { name: (value): value is string => typeof value === 'string' },
+        async deserialize(data) {
+          await data.buffer;
+          // Convert the field to a string, the way a Web constructor would.
+          return { read: `${data.name as string}` };
+        },
+      },
+    });
+    const errors: unknown[] = [];
+    const chunks = [
+      node(
+        preamble(),
+        stringNode(2, 'name'),
+        stringNode(3, 'buffer'),
+        stringNode(5, 'toString'),
+        stringNode(6, 'hardening:field-swap'),
+        stringNode(7, 'ok'),
+        stringNode(8, 'FieldProbe'),
+        referenceNode(9, 6),
+        objectNode(10),
+        objectAssign(10, 5, 9),
+        pending(10, 1),
+        promiseNode(11),
+        objectNode(12),
+        objectAssign(12, 3, 11),
+        objectAssign(12, 2, 7),
+        objectAssign(12, 2, 10),
+        pending(12, 3),
+        node(17, u32(13), u32(8), u32(12)),
+        root(13),
+      ),
+      node(numberNode(14, 0), promiseSuccess(11, 14)),
+      undefined as unknown as Uint8Array,
+    ];
+    let index = 0;
+    const result = binary.deserialize({
+      // oxlint-disable-next-line typescript/promise-function-async -- The chunks are already in memory.
+      read: () => Promise.resolve(chunks[index++]),
+      plugins: [Probe],
+      onError(error) {
+        errors.push(error);
+      },
+    });
+    await expect(result).rejects.toThrow();
+    expect(gadgetCalls).toBe(0);
   });
 });
 

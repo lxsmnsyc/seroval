@@ -1,5 +1,11 @@
 # seroval
 
+## 1.9.6
+
+### Patch Changes
+
+- Binary `deserialize` now rejects a second assignment to a container slot that was already set. This stops a later chunk from overwriting a value after a plugin has validated it.
+
 ## 1.9.5
 
 ### Patch Changes

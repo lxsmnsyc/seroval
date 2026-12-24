@@ -114,6 +114,11 @@ interface PendingState {
   // Assignment nodes read for the container. Its `Pending` node must state
   // the same amount.
   received: number;
+  // Keys and indices already assigned to the container. The serializer writes
+  // each one once, so a second assignment to the same slot is malformed. It
+  // would also let a later chunk overwrite a value a plugin already validated,
+  // after the validators ran but before the plugin reads the field again.
+  assignedSlots: Set<unknown> | undefined;
   // Assignments waiting behind one that waits on a plugin, so they apply in
   // wire order. Set while the queue drains. A plain list keeps a queued write
   // as small as its node, even when the plugin never resolves.
@@ -828,6 +833,7 @@ function createPending(ctx: DeserializerContext, id: number, length = -1) {
     received: 0,
     length,
     queue: undefined,
+    assignedSlots: undefined,
     failure: undefined,
   });
   ctx.refs.unsettled++;
@@ -847,6 +853,20 @@ function openAssignment(
   }
   entry.received++;
   return entry;
+}
+
+// Records an assignment to a container slot, and rejects a second assignment
+// to the same one. The serializer emits each key and index once, so a repeat
+// is malformed; it would also overwrite a value a plugin already validated.
+function claimAssignmentSlot(type: SerovalBinaryType, entry: PendingState, slot: unknown): void {
+  if (entry.assignedSlots) {
+    if (entry.assignedSlots.has(slot)) {
+      throw new SerovalMalformedBinaryTypeError(type);
+    }
+    entry.assignedSlots.add(slot);
+  } else {
+    entry.assignedSlots = new Set([slot]);
+  }
 }
 
 function isSequenceIndex(value: number, size: number): boolean {
@@ -1133,7 +1153,8 @@ function deserializeObjectAssign(ctx: DeserializerContext) {
     throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.ObjectAssign);
   }
 
-  openAssignment(ctx, SerovalBinaryType.ObjectAssign, object);
+  const entry = openAssignment(ctx, SerovalBinaryType.ObjectAssign, object);
+  claimAssignmentSlot(SerovalBinaryType.ObjectAssign, entry, getRefSync(ctx, key));
   trackChild(ctx, object, value);
   runAssignment(ctx, object, value, (resolved) => {
     assignProperty(
@@ -1151,9 +1172,11 @@ function deserializeArrayAssign(ctx: DeserializerContext) {
 
   // An index past the declared length would grow the array past it, and
   // past `maxArrayLength`.
-  if (index >= openAssignment(ctx, SerovalBinaryType.ArrayAssign, object).length) {
+  const entry = openAssignment(ctx, SerovalBinaryType.ArrayAssign, object);
+  if (index >= entry.length) {
     throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.ArrayAssign);
   }
+  claimAssignmentSlot(SerovalBinaryType.ArrayAssign, entry, index);
   trackChild(ctx, object, value);
   runAssignment(ctx, object, value, (resolved) => {
     (getRefSync(ctx, object) as unknown[])[index] = resolved;
