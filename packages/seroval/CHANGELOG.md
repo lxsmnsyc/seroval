@@ -1,5 +1,13 @@
 # seroval
 
+## 1.9.7
+
+### Patch Changes
+
+- 3e5d18a: Keep the keys of an array that are not indices, such as the `index`, `input` and `groups` of a `RegExp.prototype.exec` result. Every mode sends them, and the decoders reject an index or `length` given as one of them.
+- fd87d72: Make large `crossSerializeStream`, `crossSerialize` and `serialize` output cheaper to encode in Node.js when it contains promises, streams or iterators. The text itself is unchanged.
+- 7ef40fd: Fix invalid JavaScript output when a compiler drops function source, such as Bun with `--no-compile-function-source`. seroval now uses a copy of each helper's source from its own build when `toString()` returns `[native code]`.
+
 ## 1.9.6
 
 ### Patch Changes
