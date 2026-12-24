@@ -477,6 +477,18 @@ function deserializeId(ctx: DeserializerContext, type: SerovalBinaryType): numbe
   return id;
 }
 
+// Reads the id of a value that a node holds. The value may not be declared
+// yet, as when a plugin's payload holds the plugin's own value, but its id
+// must be in the range a declaration accepts: these ids also end up in tables
+// keyed by id.
+function deserializeValueRef(ctx: DeserializerContext, type: SerovalBinaryType): number {
+  const ref = deserializeUint(ctx);
+  if (!isIdInRange(ref, ctx.refs.types.size)) {
+    throw new SerovalMalformedBinaryTypeError(type);
+  }
+  return ref;
+}
+
 function deserializeRef(
   ctx: DeserializerContext,
   type: SerovalBinaryType,
@@ -1144,7 +1156,7 @@ function deserializeObjectAssign(ctx: DeserializerContext) {
     SerovalBinaryType.String,
     SerovalBinaryType.WKSymbol,
   ]);
-  const value = deserializeUint(ctx);
+  const value = deserializeValueRef(ctx, SerovalBinaryType.ObjectAssign);
 
   // An Iterator or AsyncIterator node decodes to a function. The serializer
   // only sends one as the `Symbol.iterator` or `Symbol.asyncIterator` of its
@@ -1182,7 +1194,7 @@ function deserializeObjectAssign(ctx: DeserializerContext) {
 function deserializeArrayAssign(ctx: DeserializerContext) {
   const object = deserializeRef(ctx, SerovalBinaryType.ArrayAssign, SerovalBinaryType.Array);
   const index = deserializeUint(ctx);
-  const value = deserializeUint(ctx);
+  const value = deserializeValueRef(ctx, SerovalBinaryType.ArrayAssign);
 
   // An index past the declared length would grow the array past it, and
   // past `maxArrayLength`.
@@ -1333,7 +1345,7 @@ function sendReturn(target: Stream<unknown>, value: unknown): void {
 
 function deserializeStreamNext(ctx: DeserializerContext) {
   const stream = deserializeRef(ctx, SerovalBinaryType.StreamNext, SerovalBinaryType.Stream);
-  const value = deserializeUint(ctx);
+  const value = deserializeValueRef(ctx, SerovalBinaryType.StreamNext);
   assertOpenStream(ctx, SerovalBinaryType.StreamNext, stream);
   queueStreamEvent(ctx, stream, value, sendNext);
 }
@@ -1346,7 +1358,7 @@ function endStream(
   send: (target: Stream<unknown>, value: unknown) => void,
 ): void {
   const stream = deserializeRef(ctx, type, SerovalBinaryType.Stream);
-  const value = deserializeUint(ctx);
+  const value = deserializeValueRef(ctx, type);
   assertOpenStream(ctx, type, stream);
   ctx.openStreams.delete(stream);
   ctx.endingStreams.add(stream);
@@ -1373,7 +1385,7 @@ function deserializeSequence(ctx: DeserializerContext) {
 }
 function deserializeSequencePush(ctx: DeserializerContext) {
   const sequence = deserializeRef(ctx, SerovalBinaryType.SequencePush, SerovalBinaryType.Sequence);
-  const value = deserializeUint(ctx);
+  const value = deserializeValueRef(ctx, SerovalBinaryType.SequencePush);
   openAssignment(ctx, SerovalBinaryType.SequencePush, sequence);
   trackChild(ctx, sequence, value);
   runAssignment(ctx, sequence, value, (resolved) => {
@@ -1415,7 +1427,7 @@ function deserializeError(ctx: DeserializerContext) {
 
 function deserializeBoxed(ctx: DeserializerContext) {
   const id = deserializeId(ctx, SerovalBinaryType.Boxed);
-  const value = deserializeUint(ctx);
+  const value = deserializeValueRef(ctx, SerovalBinaryType.Boxed);
   trackChild(ctx, id, value);
   const resolved = getRefSync(ctx, value);
   // The serializer boxes only these primitives. Object() returns any other
@@ -1542,8 +1554,8 @@ function deserializeMapSetEntry(
 
 function deserializeMapSet(ctx: DeserializerContext) {
   const object = deserializeRef(ctx, SerovalBinaryType.MapSet, SerovalBinaryType.Map);
-  const key = deserializeUint(ctx);
-  const value = deserializeUint(ctx);
+  const key = deserializeValueRef(ctx, SerovalBinaryType.MapSet);
+  const value = deserializeValueRef(ctx, SerovalBinaryType.MapSet);
 
   openAssignment(ctx, SerovalBinaryType.MapSet, object);
   trackChild(ctx, object, key);
@@ -1559,7 +1571,7 @@ function deserializeSet(ctx: DeserializerContext) {
 
 function deserializeSetAdd(ctx: DeserializerContext) {
   const object = deserializeRef(ctx, SerovalBinaryType.SetAdd, SerovalBinaryType.Set);
-  const value = deserializeUint(ctx);
+  const value = deserializeValueRef(ctx, SerovalBinaryType.SetAdd);
 
   openAssignment(ctx, SerovalBinaryType.SetAdd, object);
   trackChild(ctx, object, value);
@@ -1640,7 +1652,7 @@ function deserializePromiseSuccess(ctx: DeserializerContext) {
   // Only Promise ids ever reach `promiseResolvers`, but validating the target
   // type up front turns a wrong reference into a clear error.
   const resolver = deserializeRef(ctx, SerovalBinaryType.PromiseSuccess, SerovalBinaryType.Promise);
-  const value = deserializeUint(ctx);
+  const value = deserializeValueRef(ctx, SerovalBinaryType.PromiseSuccess);
   settlePromiseNode(ctx, SerovalBinaryType.PromiseSuccess, resolver);
 
   deserializePromiseFulfillInner(ctx, true, resolver, value).catch((error) => {
@@ -1650,7 +1662,7 @@ function deserializePromiseSuccess(ctx: DeserializerContext) {
 
 function deserializePromiseFailure(ctx: DeserializerContext) {
   const resolver = deserializeRef(ctx, SerovalBinaryType.PromiseFailure, SerovalBinaryType.Promise);
-  const value = deserializeUint(ctx);
+  const value = deserializeValueRef(ctx, SerovalBinaryType.PromiseFailure);
   settlePromiseNode(ctx, SerovalBinaryType.PromiseFailure, resolver);
 
   deserializePromiseFulfillInner(ctx, false, resolver, value).catch((error) => {
@@ -1832,7 +1844,7 @@ function assertClosedPayload(ctx: DeserializerContext, options: number): void {
 function deserializePlugin(ctx: DeserializerContext) {
   const id = deserializeId(ctx, SerovalBinaryType.Plugin);
   const tag = deserializeRef(ctx, SerovalBinaryType.Plugin, SerovalBinaryType.String);
-  const options = deserializeUint(ctx);
+  const options = deserializeValueRef(ctx, SerovalBinaryType.Plugin);
 
   assertClosedPayload(ctx, options);
   trackChild(ctx, id, options);
@@ -1879,7 +1891,7 @@ async function deserializeRootInner(ctx: DeserializerContext, ref: number) {
 }
 
 function deserializeRoot(ctx: DeserializerContext) {
-  const ref = deserializeUint(ctx);
+  const ref = deserializeValueRef(ctx, SerovalBinaryType.Root);
   // The serializer writes one Root node, after the value it points to. A
   // second one would only repeat the wait on the whole value.
   if (ctx.root.read || !ctx.refs.types.has(ref)) {

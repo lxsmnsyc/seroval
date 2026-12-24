@@ -194,3 +194,82 @@ describe('untrusted binary ids', () => {
     );
   });
 });
+
+/** One node, as its type byte and the fields that follow it. */
+function writeNode(type: number, ...fields: (number | Uint8Array)[]): Uint8Array {
+  let bytes: Uint8Array = Uint8Array.of(type);
+  for (const field of fields) {
+    if (typeof field === 'number') {
+      const id = new Uint8Array(4);
+      new DataView(id.buffer).setUint32(0, field, true);
+      bytes = join(bytes, id);
+    } else {
+      bytes = join(bytes, field);
+    }
+  }
+  return bytes;
+}
+
+const NO_INDEX = 2 ** 32 - 1;
+
+// Each node that carries the id of a value, after the nodes it needs. The
+// value's id is the argument, and the ids 1 to 4 are free for the others.
+const VALUE_CARRIERS: Record<string, (id: number) => Uint8Array[]> = {
+  ObjectAssign: (id) => [
+    writeNode(18, 1),
+    writeNode(4, 2, 1, Uint8Array.of(107)),
+    writeNode(7, 1, 2, id),
+    writeNode(38, 1, 1),
+  ],
+  ArrayAssign: (id) => [writeNode(10, 1, 1), writeNode(8, 1, 0, id), writeNode(38, 1, 1)],
+  SequencePush: (id) => [
+    writeNode(15, 1, NO_INDEX, NO_INDEX),
+    writeNode(16, 1, id),
+    writeNode(38, 1, 1),
+  ],
+  MapSetKey: (id) => [
+    writeNode(27, 1),
+    writeNode(2, 2, Uint8Array.of(1)),
+    writeNode(28, 1, id, 2),
+    writeNode(38, 1, 1),
+  ],
+  MapSetValue: (id) => [
+    writeNode(27, 1),
+    writeNode(2, 2, Uint8Array.of(1)),
+    writeNode(28, 1, 2, id),
+    writeNode(38, 1, 1),
+  ],
+  SetAdd: (id) => [writeNode(29, 1), writeNode(30, 1, id), writeNode(38, 1, 1)],
+  Boxed: (id) => [writeNode(22, 1, id)],
+  Plugin: (id) => [writeNode(4, 2, 1, Uint8Array.of(107)), writeNode(17, 1, 2, id)],
+  StreamNext: (id) => [writeNode(11, 1, Uint8Array.of(0)), writeNode(12, 1, id)],
+  StreamThrow: (id) => [writeNode(11, 1, Uint8Array.of(0)), writeNode(13, 1, id)],
+  StreamReturn: (id) => [writeNode(11, 1, Uint8Array.of(0)), writeNode(14, 1, id)],
+  PromiseSuccess: (id) => [writeNode(31, 1), writeNode(32, 1, id)],
+  PromiseFailure: (id) => [writeNode(31, 1), writeNode(33, 1, id)],
+};
+
+describe('untrusted binary references', () => {
+  for (const carrier of Object.keys(VALUE_CARRIERS)) {
+    it(`refuses a ${carrier} id far past the ids declared before it`, async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          // At most 2 ids are declared before the reference.
+          fc.integer({ min: FIRST_FAR_ID + 8, max: 2 ** 32 - 1 }),
+          async (id) => {
+            const bytes = join(
+              Uint8Array.of(0, 1),
+              ...VALUE_CARRIERS[carrier](id),
+              writeNode(1, 1),
+            );
+            // The whole payload is refused, not only the one value.
+            await expect(decode([bytes], { onError() {} })).rejects.toThrow(
+              SerovalMalformedBinaryTypeError,
+            );
+          },
+        ),
+        FUZZ_PARAMETERS,
+      );
+    });
+  }
+});
