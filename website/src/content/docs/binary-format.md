@@ -816,6 +816,7 @@ The decoder treats its input as untrusted. Each node's own limits are listed und
 
 - The type byte of each node is a known node type.
 - An `id` is declared once.
+- An `id` is below 2^20 plus four times the number of ids declared before it, counting earlier payloads that share the reference map. The serializer counts ids up from 1, so its output stays far below this bound.
 - A `ref` points to an `id` that was already declared, with a node type that the referencing node accepts.
 - Every enumerated byte has a known value. This covers the byte order, constants, symbols, error constructors, typed array constructors, `Temporal` types and `ObjectFlag` flags. The `Stream` live byte is `0` or `1`.
 - A container gets no assignments after its `Pending` node, only one `Pending` node, and exactly as many assignments as its `Pending` amount.
