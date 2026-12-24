@@ -159,6 +159,7 @@ export function createArrayNode(
   id: number,
   current: unknown[],
   parsedItems: SerovalArrayNode['a'],
+  properties: SerovalObjectRecordNode | undefined,
 ): SerovalArrayNode {
   return createSerovalNode(
     SerovalNodeType.Array,
@@ -166,7 +167,7 @@ export function createArrayNode(
     NIL,
     NIL,
     NIL,
-    NIL,
+    properties,
     NIL,
     parsedItems,
     NIL,

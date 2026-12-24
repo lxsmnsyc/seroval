@@ -148,7 +148,6 @@ function visitPlugin(state: OrderState, node: SerovalPluginNode, depth: number):
 function visitChildren(state: OrderState, node: SerovalNode, depth: number): void {
   const next = depth + 1;
   switch (node.t) {
-    case SerovalNodeType.Array:
     case SerovalNodeType.Set:
     case SerovalNodeType.Sequence:
     case SerovalNodeType.IteratorFactoryInstance:
@@ -160,8 +159,13 @@ function visitChildren(state: OrderState, node: SerovalNode, depth: number): voi
     case SerovalNodeType.NullConstructor:
       visitRecord(state, node.p, next);
       break;
+    case SerovalNodeType.Array:
     case SerovalNodeType.Error:
     case SerovalNodeType.AggregateError:
+      // An array's items come before its properties.
+      if (node.t === SerovalNodeType.Array) {
+        visitList(state, node.a, next);
+      }
       if (node.p) {
         visitRecord(state, node.p, next);
       }

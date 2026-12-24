@@ -26,7 +26,11 @@ import {
 } from '../../src';
 import { FUZZ_PARAMETERS } from './arbitraries';
 import { SerovalNodeType } from '../../src/core/constants';
-import { createArrayNode, createIndexedValueNode } from '../../src/core/base-primitives';
+import {
+  createArrayNode,
+  createIndexedValueNode,
+  createStringNode,
+} from '../../src/core/base-primitives';
 import { mutate, mutationArb, mutationsArb } from './mutations';
 import { settleWithin } from './helpers';
 import type { AsyncRoot } from './async-values';
@@ -273,6 +277,75 @@ const sharedArb = valueArb.filter(
   (value) => typeof value === 'object' && value !== null && !REFERENCES.has(value),
 );
 
+// A key that an array node may not carry as a property: an index would fill a
+// slot, and `length` would resize the array.
+const arrayItemKeyArb = fc.oneof(fc.constant('length'), fc.nat({ max: 2 ** 32 - 2 }).map(String));
+
+describe('untrusted JSON array properties', () => {
+  it('refuses an array property that is an index or length', () => {
+    fc.assert(
+      fc.property(
+        fc.array(valueArb, { maxLength: 3 }),
+        valueArb,
+        arrayItemKeyArb,
+        fc.boolean(),
+        (items, value, key, asNode) => {
+          const array = Object.assign(items, { extra: value });
+          const json = toJSON(array);
+          const cross = toCrossJSON(array);
+          for (const node of [json.t, cross]) {
+            if (node.t !== SerovalNodeType.Array || !node.p) {
+              return;
+            }
+            // A key can also be a String node, which decodes to the same key.
+            node.p.k[0] = asNode ? createStringNode(key) : key;
+          }
+          expectRefused(() => fromJSON(json));
+          expectRefused(() => fromCrossJSON(cross, { refs: new Map() }));
+        },
+      ),
+      FUZZ_PARAMETERS,
+    );
+  });
+});
+
+describe('untrusted JSON array symbol keys', () => {
+  it('refuses a symbol key on an array', () => {
+    fc.assert(
+      fc.property(fc.array(valueArb, { maxLength: 3 }), valueArb, (items, value) => {
+        // The encoder sends symbol keys only on objects. Moved onto an array,
+        // they would make it iterate other values than its items. Both come
+        // from one payload, so their ids do not clash.
+        const symbols = {
+          [Symbol.isConcatSpreadable]: false,
+          *[Symbol.iterator]() {
+            yield value;
+          },
+        };
+        const json = toJSON([Object.assign(items, { extra: 1 }), symbols]);
+        const [array, object] = json.t.t === SerovalNodeType.Array ? json.t.a : [];
+        if (
+          !array ||
+          !object ||
+          array.t !== SerovalNodeType.Array ||
+          object.t !== SerovalNodeType.Object
+        ) {
+          return;
+        }
+        const own = array.p;
+        array.p = object.p;
+        object.p = { k: [], v: [] };
+        expectRefused(() => fromJSON(json));
+        // The same payload with the keys back in place decodes.
+        object.p = array.p;
+        array.p = own;
+        expect(() => fromJSON(json)).not.toThrow();
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+});
+
 describe('untrusted JSON references', () => {
   it('refuses a reference that comes before its definition', () => {
     fc.assert(
@@ -298,7 +371,7 @@ describe('untrusted JSON references', () => {
     fc.assert(
       fc.property(fc.nat({ max: 1000 }), (id) => {
         // No id is marked, so no id is stored.
-        const node = createArrayNode(0, [], [createIndexedValueNode(id + 1)]);
+        const node = createArrayNode(0, [], [createIndexedValueNode(id + 1)], undefined);
         expectRefused(() => fromJSON({ t: node, f: 127, m: [] }));
         expectRefused(() => fromCrossJSON(node, { refs: new Map() }));
       }),
