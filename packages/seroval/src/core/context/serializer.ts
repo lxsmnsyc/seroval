@@ -237,6 +237,7 @@ const OBJECT_FLAG_CONSTRUCTOR: Record<SerovalObjectFlags, string | undefined> = 
 };
 
 type SerovalNodeWithProperties =
+  | SerovalArrayNode
   | SerovalObjectNode
   | SerovalNullConstructorNode
   | SerovalAggregateErrorNode
@@ -640,10 +641,10 @@ function serializeArray(ctx: SerializerContext, node: SerovalArrayNode): string 
     }
     ctx.base.stack.pop();
     pushObjectFlag(ctx, node.o, node.i);
-    return '[' + values + (isHoley ? ',]' : ']');
+    return serializeDictionary(ctx, node, '[' + values + (isHoley ? ',]' : ']'));
   }
   pushObjectFlag(ctx, node.o, node.i);
-  return '[]';
+  return serializeDictionary(ctx, node, '[]');
 }
 
 /**

@@ -1,35 +1,12 @@
 import type { SerovalNode } from 'seroval/shared';
 import { SerovalMalformedNodeError, createPlugin } from 'seroval/shared';
 import * as v from 'seroval/validator';
+import { PROMISE_TO_ABORT_SIGNAL, SERIALIZED_PROMISE_TO_ABORT_SIGNAL } from './factories';
 
 // The controller promise cannot fulfill with a thenable: that adopts it, and
 // a thenable fulfillment is rejected while decoding. The factory also unwraps
 // any object that already owns this key, so those reasons are wrapped too.
 const ABORT_REASON = '__serovalAbortReason';
-
-// `hasOwnProperty` is required in this function: `toString` embeds the source
-// and that text is eval'd without downleveling. `Object.hasOwn` is ES2022.
-// oxlint-disable prefer-object-has-own
-const PROMISE_TO_ABORT_SIGNAL = (promise: Promise<unknown>): AbortController => {
-  const controller = new AbortController();
-  // Shorthand method so the source embedded by `toString` stays in the
-  // receiving realm. The key matches `ABORT_REASON`.
-  const sink = {
-    done(value: unknown): void {
-      controller.abort(
-        value !== null &&
-          typeof value === 'object' &&
-          Object.prototype.hasOwnProperty.call(value, '__serovalAbortReason')
-          ? Reflect.get(value, '__serovalAbortReason')
-          : value,
-      );
-    },
-  };
-  // oxlint-disable-next-line unbound-method -- `done` does not use `this`. Shorthand stays valid after keepNames.
-  promise.then(sink.done, sink.done);
-  return controller;
-};
-// oxlint-enable prefer-object-has-own
 
 // Resolves with no value. Passing `signal.reason` to `resolve` would adopt a
 // thenable reason.
@@ -102,7 +79,7 @@ const AbortControllerFactoryPlugin = /* @__PURE__ */ createPlugin<
     },
   },
   serialize() {
-    return PROMISE_TO_ABORT_SIGNAL.toString();
+    return SERIALIZED_PROMISE_TO_ABORT_SIGNAL;
   },
   deserialize(node) {
     // This factory is a serialize-only helper: `AbortSignalPlugin` calls

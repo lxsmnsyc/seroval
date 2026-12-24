@@ -204,6 +204,21 @@ describe('binary decoder checks', () => {
     expect((await settled).status).toBe('rejected');
   });
 
+  it('rejects a second assignment to a named key of an array', async () => {
+    const { settled } = feed([
+      preamble(),
+      stringNode(2, 'k'),
+      numberNode(3, 1),
+      numberNode(4, 2),
+      arrayNode(1, 0),
+      objectAssign(1, 2, 3),
+      objectAssign(1, 2, 4),
+      pending(1, 2),
+      root(1),
+    ]);
+    expect((await settled).status).toBe('rejected');
+  });
+
   it('rejects a second Pending for the same container', async () => {
     const { settled } = feed([preamble(), objectNode(1), pending(1, 0), pending(1, 0), root(1)]);
     expect((await settled).status).toBe('rejected');

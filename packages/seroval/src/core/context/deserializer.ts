@@ -1,4 +1,5 @@
 import { decodeArrayBuffer } from '../binary-neutral';
+import { isArrayIndexKey } from '../utils/array-properties';
 import { constructError } from '../utils/error';
 import { ALL_ENABLED, FeatureFlag } from '../compat';
 import type { BigIntTypedArrayValue, TypedArrayValue } from '../constants';
@@ -92,7 +93,7 @@ function applyObjectFlag(obj: unknown, flag: SerovalObjectFlags): unknown {
 }
 
 type AssignableValue = AggregateError | Error | Iterable<unknown>;
-type AssignableNode = SerovalAggregateErrorNode | SerovalErrorNode;
+type AssignableNode = SerovalAggregateErrorNode | SerovalErrorNode | SerovalArrayNode;
 
 export interface BaseDeserializerContextOptions extends PluginAccessOptions {
   refs?: Map<number, unknown>;
@@ -353,8 +354,29 @@ function deserializeArray(
       result[i] = deserialize(ctx, depth, item);
     }
   }
+  deserializeDictionary(ctx, depth, node, result);
   applyObjectFlag(result, node.o);
   return result;
+}
+
+/**
+ * The properties of an array node are the string keys that are not indices.
+ * An index would replace an item, and `length` would resize the array or
+ * throw. A symbol such as `Symbol.iterator` would make the array iterate other
+ * values than its items. A key can be a node, so the decoded keys are checked.
+ */
+function validateArrayFields(
+  node: SerovalArrayNode,
+  fields: Record<string | symbol, unknown>,
+): void {
+  if (Object.getOwnPropertySymbols(fields).length > 0) {
+    throw new SerovalMalformedNodeError(node, 'an array property cannot be a symbol');
+  }
+  for (const key of Object.keys(fields)) {
+    if (key === 'length' || isArrayIndexKey(key)) {
+      throw new SerovalMalformedNodeError(node, 'an array property cannot be an index or length');
+    }
+  }
 }
 
 function assignStringProperty(
@@ -592,6 +614,9 @@ function deserializeDictionary<T extends AssignableValue>(
 ): T {
   if (node.p) {
     const fields = deserializeProperties(ctx, depth, node.p, {});
+    if (node.t === SerovalNodeType.Array) {
+      validateArrayFields(node, fields);
+    }
     Object.defineProperties(result, Object.getOwnPropertyDescriptors(fields));
   }
   return result;

@@ -1,5 +1,9 @@
 import type { SerovalNode } from 'seroval/shared';
 import { createPlugin } from 'seroval/shared';
+import {
+  FORM_DATA_FACTORY_CONSTRUCTOR,
+  SERIALIZED_FORM_DATA_FACTORY_CONSTRUCTOR,
+} from './factories';
 import FilePlugin from './file';
 import { copyEntries, entries } from './validate';
 
@@ -20,20 +24,6 @@ function convertFormData(instance: FormData): FormDataInit {
 }
 
 const FORM_DATA_FACTORY = {};
-
-const FORM_DATA_FACTORY_CONSTRUCTOR = (
-  e: [key: string, value: FormDataEntryValue][],
-  f = new FormData(),
-  i = 0,
-  s = e.length,
-  t?: [key: string, value: FormDataEntryValue],
-): FormData => {
-  for (; i < s; i++) {
-    t = e[i];
-    f.append(t[0], t[1]);
-  }
-  return f;
-};
 
 const FormDataFactoryPlugin = /* @__PURE__ */ createPlugin<
   object,
@@ -56,7 +46,7 @@ const FormDataFactoryPlugin = /* @__PURE__ */ createPlugin<
     },
   },
   serialize() {
-    return FORM_DATA_FACTORY_CONSTRUCTOR.toString();
+    return SERIALIZED_FORM_DATA_FACTORY_CONSTRUCTOR;
   },
   deserialize() {
     return FORM_DATA_FACTORY;
