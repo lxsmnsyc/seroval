@@ -1,5 +1,11 @@
 # seroval-plugins
 
+## 1.9.2
+
+### Patch Changes
+
+- 3d48a49: Fix invalid JavaScript output from `AbortSignalPlugin`, `FormDataPlugin` and `ReadableStreamPlugin` when a compiler drops function source, such as Bun with `--no-compile-function-source`. The plugins now use a copy of each factory's source from their own build when `toString()` returns `[native code]`.
+
 ## 1.9.1
 
 ### Patch Changes
