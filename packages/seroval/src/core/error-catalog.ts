@@ -54,6 +54,7 @@ export const ERROR_CODES = {
   ArrayBufferLengthLimit: 'SRV027',
   ArrayLengthLimit: 'SRV028',
   BinaryWorkLimit: 'SRV029',
+  InvalidMaxSessionRegExpEscapes: 'SRV030',
 } as const;
 
 export type ErrorName = keyof typeof ERROR_CODES;
@@ -90,6 +91,7 @@ export interface CatalogDetails {
   SRV027: { limit: number };
   SRV028: { limit: number };
   SRV029: Record<never, never>;
+  SRV030: { value: unknown };
 }
 
 export interface CatalogEntry<C extends ErrorCode = ErrorCode> {
@@ -388,6 +390,14 @@ There are few workarounds for this problem:
       'SerovalBinaryWorkLimitError',
       'The binary input asks for more work than its size allows',
       () => 'Binary input exceeds the work allowed for its size.',
+    ),
+    SRV030: defineEntry(
+      'SRV030',
+      'RangeError',
+      'The maxSessionRegExpEscapes option is invalid',
+      ({ value }) =>
+        'maxSessionRegExpEscapes must be a non-negative safe integer, received ' +
+        describeValue(value),
     ),
   };
 }

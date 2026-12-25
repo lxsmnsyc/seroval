@@ -102,16 +102,27 @@ export interface BaseDeserializerContextOptions extends PluginAccessOptions {
   depthLimit?: number;
   /** Maximum encoded characters per ArrayBuffer. Defaults to 1,000,000. */
   maxBase64Length?: number;
+  /**
+   * Most Unicode property escapes, such as `\p{L}`, that the RegExp values of
+   * all calls with the same `refs` may hold. Emoji sequence properties count
+   * as 16. Defaults to 1,024.
+   */
+  maxSessionRegExpEscapes?: number;
 }
 
 export interface BaseDeserializerContext extends PluginAccessOptions {
   /**
    * Mapping ids to values
    */
-  refs: Map<number, unknown> & { types: Map<number, SerovalNodeType> };
+  refs: Map<number, unknown> & {
+    types: Map<number, SerovalNodeType>;
+    /** Unicode property escapes that every call with this map used. */
+    regexpEscapes: number;
+  };
   features: number;
   depthLimit: number;
   maxBase64Length: number;
+  maxSessionRegExpEscapes: number;
   /**
    * Unicode property escapes left for the RegExp nodes of the current call.
    * The engine builds each one eagerly, so they are counted across nodes.
@@ -143,6 +154,9 @@ interface PromiseSettlement {
 // Each escape such as `\p{L}` or `\p{RGI_Emoji}` can cost the engine a large
 // share of a millisecond to build, so one call builds only a few dozen.
 const MAX_REGEXP_PROPERTY_ESCAPES = 32;
+// Default for all the calls that share `refs`. A long stream of records would
+// otherwise build a few dozen per record without end.
+const DEFAULT_MAX_SESSION_REGEXP_ESCAPES = 1024;
 const REGEXP_PROPERTY_ESCAPE = /\\[pP]\{/g;
 // The emoji properties of strings (`\p{RGI_Emoji}` and its sequences, `v`
 // mode only) cost the engine many times more than other property escapes,
@@ -164,10 +178,21 @@ export function createBaseDeserializerContext(
     );
     throw Object.assign(error, { code: 'SRV019' });
   }
+  const maxSessionRegExpEscapes =
+    options.maxSessionRegExpEscapes ?? DEFAULT_MAX_SESSION_REGEXP_ESCAPES;
+  if (!Number.isSafeInteger(maxSessionRegExpEscapes) || maxSessionRegExpEscapes < 0) {
+    const error = new RangeError(
+      import.meta.env.PROD
+        ? getProdMessage('SRV030')
+        : getDevMessage('SRV030', { value: maxSessionRegExpEscapes }),
+    );
+    throw Object.assign(error, { code: 'SRV030' });
+  }
   const refs = options.refs ?? new Map<number, unknown>();
   if (!('types' in refs)) {
     Object.assign(refs, {
       types: new Map(),
+      regexpEscapes: 0,
     });
   }
   return {
@@ -177,6 +202,7 @@ export function createBaseDeserializerContext(
     // oxlint-disable-next-line prefer-nullish-coalescing -- A zero limit falls back to the default.
     depthLimit: options.depthLimit || DEFAULT_DEPTH_LIMIT,
     maxBase64Length,
+    maxSessionRegExpEscapes,
     regexpPropertyEscapes: MAX_REGEXP_PROPERTY_ESCAPES,
     settlements: [],
     declaredIds: refs.size,
@@ -522,10 +548,17 @@ function deserializeRegExp(ctx: DeserializerContext, node: SerovalRegExpNode): R
       const escapes = source.match(REGEXP_PROPERTY_ESCAPE);
       if (escapes) {
         const emoji = source.match(REGEXP_EMOJI_ESCAPE);
-        ctx.base.regexpPropertyEscapes -=
-          escapes.length + (emoji ? emoji.length * (REGEXP_EMOJI_ESCAPE_COST - 1) : 0);
+        const cost = escapes.length + (emoji ? emoji.length * (REGEXP_EMOJI_ESCAPE_COST - 1) : 0);
+        ctx.base.regexpPropertyEscapes -= cost;
         if (ctx.base.regexpPropertyEscapes < 0) {
           throw new SerovalMalformedNodeError(node, 'too many regexp property escapes');
+        }
+        ctx.base.refs.regexpEscapes += cost;
+        if (ctx.base.refs.regexpEscapes > ctx.base.maxSessionRegExpEscapes) {
+          throw new SerovalMalformedNodeError(
+            node,
+            'too many regexp property escapes across calls that share refs',
+          );
         }
       }
     }
@@ -1033,7 +1066,8 @@ function settlePromises(ctx: DeserializerContext): void {
 }
 
 export function deserializeTop(ctx: DeserializerContext, node: SerovalNode): unknown {
-  // Each call, including each record of a session, gets its own budget.
+  // Each call, including each record of a session, gets its own budget. The
+  // calls that share `refs` also share `maxSessionRegExpEscapes`.
   ctx.base.regexpPropertyEscapes = MAX_REGEXP_PROPERTY_ESCAPES;
   ctx.base.settlements = [];
   try {

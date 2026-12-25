@@ -109,6 +109,7 @@ The stop function cancels every source that is still running and runs plugin cle
 | `features` | `number` | all features | Features to accept. Overrides `disabledFeatures`. |
 | `maxArrayBufferLength` | `number` | `1000000` | Largest `ArrayBuffer`, in bytes, that the input may hold. |
 | `maxArrayLength` | `number` | `1000000` | Largest array length that the input may hold. |
+| `maxSessionRegExpEscapes` | `number` | `1024` | Most Unicode property escapes in the `RegExp` values of all payloads that share `refs`. |
 | `signal` | `AbortSignal` | none | Stops decoding when it aborts, and rejects the values still pending with its reason. |
 
 The promise resolves with `{ value, pending }` once the root value is decoded. `pending` counts the promises and streams in the value that have not settled or ended. Promises and streams inside it may still be pending. It rejects if the input is invalid, ends early or `read()` rejects before the root value is ready.
@@ -155,6 +156,7 @@ All options in one place. Each function lists the ones it accepts above. Binary 
 | `scopeId` | `string` | none | Writes to `$R[scopeId]` instead of `$R`. |
 | `assignSharedRefsOnly` | `boolean` | `false` | `crossSerialize` and `crossSerializeAsync` only. Stores only the values the output reads more than once in `$R`. |
 | `maxBase64Length` | `number` | `1000000` | Largest encoded `ArrayBuffer` that JSON decoding accepts. |
+| `maxSessionRegExpEscapes` | `number` | `1024` | `fromCrossJSON` and `createCrossDeserializer` only. Most Unicode property escapes in the `RegExp` values of all records that share `refs`. |
 | `onSerialize(chunk, initial)` | function | required | Receives each script chunk of a stream. |
 | `onParse(node, initial)` | function | required | Receives each JSON node of a stream. |
 | `onDone()` | function | none | Runs when a stream finishes. |

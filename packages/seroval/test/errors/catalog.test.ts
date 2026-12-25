@@ -9,7 +9,14 @@ import { ERROR_CODES, type ErrorCode, getCatalogEntry } from '../../src/core/err
 import { SERIALIZED_STREAM_CONSTRUCTOR } from '../../src/core/constructors';
 import * as errors from '../../src/core/errors';
 import { createDeserializerContext } from '../../src/binary/deserializer';
-import { fromCrossJSON, fromJSON, serialize, toCrossJSON, toJSON } from '../../src';
+import {
+  createCrossDeserializer,
+  fromCrossJSON,
+  fromJSON,
+  serialize,
+  toCrossJSON,
+  toJSON,
+} from '../../src';
 
 const SERIALIZED_THROW = /throw new Error\('Stream consumed'\);/;
 const SRC = fileURLToPath(new URL('../../src', import.meta.url));
@@ -97,6 +104,7 @@ const THROWERS: { [C in ErrorCode]: () => unknown } = {
   SRV027: () => new errors.SerovalArrayBufferLimitError(3),
   SRV028: () => new errors.SerovalArrayLengthLimitError(3),
   SRV029: () => new errors.SerovalBinaryWorkLimitError(),
+  SRV030: () => capture(() => createCrossDeserializer({ maxSessionRegExpEscapes: -1 })),
 };
 
 describe('catalog', () => {
@@ -129,7 +137,7 @@ describe('catalog', () => {
       const thrown = THROWERS[code]();
       const entry = getCatalogEntry(code);
       assert(entry);
-      if (code === 'SRV019' || code === 'SRV026') {
+      if (code === 'SRV019' || code === 'SRV026' || code === 'SRV030') {
         // An option mistake stays a standard error with a code.
         assert(thrown instanceof RangeError);
         expect(entry.name).toBe('RangeError');

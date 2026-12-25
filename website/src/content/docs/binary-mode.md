@@ -156,6 +156,7 @@ If a cleanup throws, the first error goes to `onError`. Calling the function aga
 | `features` | `number` | all features | The features to accept, as a bit mask. Overrides `disabledFeatures`. |
 | `maxArrayBufferLength` | `number` | `1000000` | The largest `ArrayBuffer`, in bytes, that the input may hold. |
 | `maxArrayLength` | `number` | `1000000` | The largest array length that the input may hold, and the most holes that all its arrays may hold together. |
+| `maxSessionRegExpEscapes` | `number` | `1024` | The most Unicode property escapes, such as `\p{L}`, that the `RegExp` values of all payloads with the same `refs` may hold. |
 | `signal` | `AbortSignal` | none | Stops decoding when it aborts. See [Stopping decoding](#stopping-decoding). |
 
 It returns a promise for `{ value, pending }`. The value is wrapped, so a root value that is a promise is handed over as is. `pending` is the number of promises and streams in the value that have not settled or ended yet. The promise resolves as soon as the root value is decoded, with every object, array, `Map` and `Set` in it filled in. Promises and streams inside the value may still be pending.
@@ -182,7 +183,7 @@ When the signal aborts, decoding stops calling `read`. The returned promise, if 
 - It never evaluates code from the input.
 - It checks every node against the rules in the [binary format](./binary-format.md#validation). For example, a reference must point to a value that was already declared, with a type the node accepts.
 - It defines reserved property names such as `__proto__` and `constructor` as own properties instead of assigning them.
-- It rejects typed arrays longer than 1,000,000 elements, `DataView`s longer than 1,000,000 bytes and `RegExp` patterns longer than 20,000 characters. It accepts at most 32 Unicode property escapes such as `\p{L}` across the `RegExp` values of one payload, like the JSON functions.
+- It rejects typed arrays longer than 1,000,000 elements, `DataView`s longer than 1,000,000 bytes and `RegExp` patterns longer than 20,000 characters. It accepts at most 32 Unicode property escapes such as `\p{L}` across the `RegExp` values of one payload, like the JSON functions. All payloads that share references may together hold `maxSessionRegExpEscapes` of them, 1,024 by default. An emoji sequence property such as `\p{RGI_Emoji}` counts as 16. Raise the limit for a long session that sends many such patterns.
 - It rejects an `ArrayBuffer` longer than `maxArrayBufferLength` bytes, 1,000,000 by default, as soon as it reads the length, with [SRV027](./errors/SRV027.md). Raise the limit to receive larger files.
 - It rejects an array longer than `maxArrayLength`, 1,000,000 by default. An array states its length up front and its holes take no bytes, so without the limit a few bytes could claim an array of billions of holes. The holes of all the arrays in one payload also count against this limit. Past the first 64, each hole must also be matched by a byte of the payload, so the memory that holes take grows with the input, even when a reader decodes many payloads. Both throw [SRV028](./errors/SRV028.md). Raise the limit to receive larger arrays. An array with many more holes than bytes, such as `new Array(1_000_000)`, does not decode in binary mode. Send it as JSON.
 - It limits the work that the input can ask for. A plugin value waits until its payload is complete, and a plugin gets the strings and buffers of its payload. One large value or one long string can be shared by many plugin values, so the decoder counts how often it walks values for those waits and how many bytes it hands to plugins again. Both may grow only in step with the bytes received by every payload of the reader, and past that it throws [SRV029](./errors/SRV029.md).
@@ -200,7 +201,7 @@ If `read()` rejects, for example because the connection dropped, the same happen
 Some errors only go to `onError`, and decoding continues. This happens when one property, entry or element cannot be set, for example because a plugin fails to rebuild it. The rest of the value is still decoded without it. Treat any call to `onError` as a failed payload.
 
 > [!NOTE]
-> `binary.deserialize` limits no total size. The decoder keeps every chunk it reads until the node is complete. Limit the size of the input in your transport.
+> `binary.deserialize` limits no total size. The decoder keeps the bytes it reads until the node is complete. Limit the size of the input in your transport.
 
 ## Sharing references between payloads
 

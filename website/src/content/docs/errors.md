@@ -88,7 +88,7 @@ A number in `path` is an array index, and a string is a property key. The produc
 | [SRV023](./errors/SRV023.md) | `SerovalUnknownBinaryTypeError` | A node has an unknown type byte. |
 | [SRV024](./errors/SRV024.md) | `SerovalUnexpectedBinaryTypeError` | A node refers to a value of the wrong node type. |
 | [SRV025](./errors/SRV025.md) | `SerovalMissingBinaryRefError` | A node refers to an id that has no value. |
-| [SRV026](./errors/SRV026.md) | `RangeError` | `maxArrayBufferLength` or `maxArrayLength` is not a non-negative safe integer. |
+| [SRV026](./errors/SRV026.md) | `RangeError` | `maxArrayBufferLength`, `maxArrayLength` or `maxSessionRegExpEscapes` is not a non-negative safe integer. |
 | [SRV027](./errors/SRV027.md) | `SerovalArrayBufferLimitError` | An `ArrayBuffer` is larger than `maxArrayBufferLength`. |
 | [SRV028](./errors/SRV028.md) | `SerovalArrayLengthLimitError` | An array is longer than `maxArrayLength`. |
 | [SRV029](./errors/SRV029.md) | `SerovalBinaryWorkLimitError` | The input asks for more work than its size allows. |
@@ -161,6 +161,7 @@ The types `ErrorCode`, `ErrorName`, `SerovalErrorStep`, `CatalogEntry` and `Sero
 | [SRV027](./errors/SRV027.md) | `SerovalArrayBufferLimitError` | An ArrayBuffer is larger than maxArrayBufferLength. |
 | [SRV028](./errors/SRV028.md) | `SerovalArrayLengthLimitError` | An array is longer than maxArrayLength. |
 | [SRV029](./errors/SRV029.md) | `SerovalBinaryWorkLimitError` | The binary input asks for more work than its size allows. |
+| [SRV030](./errors/SRV030.md) | `RangeError` | The maxSessionRegExpEscapes option is invalid. |
 
 ## Related
 

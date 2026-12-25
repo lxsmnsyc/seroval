@@ -81,6 +81,7 @@ export const SIDEBAR: SidebarSection[] = [
       'errors/SRV027',
       'errors/SRV028',
       'errors/SRV029',
+      'errors/SRV030',
     ],
   },
 ];

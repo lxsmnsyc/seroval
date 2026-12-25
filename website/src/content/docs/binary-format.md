@@ -313,7 +313,7 @@ Type `34` (`22`). 13 bytes.
 
 A `RegExp`. It requires `Feature.RegExp`. See [Compatibility](./compatibility.md#feature-flags).
 
-**Rules:** the node is only accepted when `Feature.RegExp` is enabled. A pattern has at most 20,000 characters. In `u` or `v` mode, the engine builds each Unicode property escape (`\p{...}` or `\P{...}`) eagerly. So the `RegExp` nodes of a payload hold at most 32 of them.
+**Rules:** the node is only accepted when `Feature.RegExp` is enabled. A pattern has at most 20,000 characters. In `u` or `v` mode, the engine builds each Unicode property escape (`\p{...}` or `\P{...}`) eagerly. So the `RegExp` nodes of a payload hold at most 32 of them, and those of all payloads that share references hold at most `maxSessionRegExpEscapes`, 1,024 by default. An escape that starts with `\p{RGI_Emoji` counts as 16.
 
 ### Temporal
 

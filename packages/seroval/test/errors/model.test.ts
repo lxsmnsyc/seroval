@@ -42,6 +42,7 @@ const RENDER: { [C in ErrorCode]: () => string } = {
   SRV027: () => getDevMessage('SRV027', { limit: 3 }),
   SRV028: () => getDevMessage('SRV028', { limit: 3 }),
   SRV029: () => getDevMessage('SRV029', {}),
+  SRV030: () => getDevMessage('SRV030', { value: -1 }),
 };
 
 describe('error catalog', () => {
@@ -55,7 +56,7 @@ describe('error catalog', () => {
     expect(new Set(CODES).size).toBe(CODES.length);
   });
 
-  it('numbers codes in strictly increasing order up to SRV029', () => {
+  it('numbers codes in strictly increasing order up to SRV030', () => {
     // A removed code leaves its number unused, so gaps are allowed.
     let previous = 0;
     for (const code of CODES) {
@@ -63,7 +64,7 @@ describe('error catalog', () => {
       expect(value).toBeGreaterThan(previous);
       previous = value;
     }
-    expect(CODES[CODES.length - 1]).toBe('SRV029');
+    expect(CODES[CODES.length - 1]).toBe('SRV030');
   });
 
   it('has one entry per code with a unique seroval class', () => {

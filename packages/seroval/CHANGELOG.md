@@ -1,5 +1,12 @@
 # seroval
 
+## 1.9.8
+
+### Patch Changes
+
+- Limit the Unicode property escapes in the `RegExp` values of all records or payloads that share references. The new `maxSessionRegExpEscapes` option of `fromCrossJSON`, `createCrossDeserializer`, binary `deserialize` and `createDeserializer` sets the limit, 1,024 by default.
+- Binary `deserialize` and `createDeserializer` now copy many small chunks together while they wait for the rest of a node, so memory use follows the bytes received.
+
 ## 1.9.7
 
 ### Patch Changes

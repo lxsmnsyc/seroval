@@ -59,6 +59,8 @@ const MAX_REGEXP_SOURCE_LENGTH = 20_000;
 // share of a millisecond to build, so one payload builds only a few dozen.
 // Same limit as JSON mode.
 const MAX_REGEXP_PROPERTY_ESCAPES = 32;
+// Default for all the payloads that share a reference map. Same as JSON mode.
+const DEFAULT_MAX_SESSION_REGEXP_ESCAPES = 1024;
 const REGEXP_PROPERTY_ESCAPE = /\\[pP]\{/g;
 // The emoji properties of strings (`\p{RGI_Emoji}` and its sequences, `v`
 // mode only) cost the engine many times more than other property escapes,
@@ -176,6 +178,8 @@ export interface ReferenceMap {
   // nodes cannot make the waits walk one large subtree again and again.
   inputBytes: number;
   walkSteps: number;
+  // Unicode property escapes that the RegExp nodes of every payload used.
+  regexpEscapes: number;
   // Ids that an earlier plugin's payload reached, and the bytes of strings
   // and buffers handed to plugins again. A plugin parses or copies what it gets, so one long
   // string shared by many plugin values would be parsed once per value.
@@ -201,6 +205,7 @@ export function createReferenceMap(): ReferenceMap {
     forwardRefs: false,
     inputBytes: 0,
     walkSteps: 0,
+    regexpEscapes: 0,
     pluginInputs: new Set(),
     repeatedPluginBytes: 0,
     pluginWeights: new Map(),
@@ -218,6 +223,12 @@ export interface DeserializerContextOptions {
   maxArrayBufferLength?: number;
   /** Largest array length that the payload may hold. */
   maxArrayLength?: number;
+  /**
+   * Most Unicode property escapes, such as `\p{L}`, that the RegExp values of
+   * all payloads with the same `refs` may hold. Emoji sequence properties
+   * count as 16. Defaults to 1,024.
+   */
+  maxSessionRegExpEscapes?: number;
   /**
    * Stops decoding when aborted. The root value, if it is not decoded yet, and
    * every unsettled promise and open stream are rejected with the reason.
@@ -239,6 +250,7 @@ export interface DeserializerContext {
   plugins?: PluginWithBinaryMode<any, any, any>[];
   maxArrayBufferLength: number;
   maxArrayLength: number;
+  maxSessionRegExpEscapes: number;
   signal: AbortSignal | undefined;
   root: {
     resolver: PromiseConstructorResolver;
@@ -257,6 +269,10 @@ export interface DeserializerContext {
   // over and over.
   chunks: Uint8Array[];
   chunkSize: number;
+  // Holds the bytes of many small chunks, which come before `chunks`. It has
+  // room to grow, and `stagedSize` bytes of it are in use.
+  staged: Uint8Array;
+  stagedSize: number;
   features: number;
   // Values created by this payload that must settle before it ends.
   containers: number[];
@@ -284,6 +300,11 @@ export interface DeserializerContext {
   inputBytes: number;
 }
 
+// Chunks smaller than this on average are copied together once there are
+// `MAX_SMALL_CHUNKS` of them.
+const SMALL_CHUNK_SIZE = 1024;
+const MAX_SMALL_CHUNKS = 64;
+
 const EMPTY_BYTES = new Uint8Array(0);
 
 // An invalid option is a mistake in how the API is called, so it stays a
@@ -304,6 +325,9 @@ export function createDeserializerContext(
   assertLimitOption('maxArrayBufferLength', maxArrayBufferLength);
   const maxArrayLength = options.maxArrayLength ?? DEFAULT_MAX_ARRAY_LENGTH;
   assertLimitOption('maxArrayLength', maxArrayLength);
+  const maxSessionRegExpEscapes =
+    options.maxSessionRegExpEscapes ?? DEFAULT_MAX_SESSION_REGEXP_ESCAPES;
+  assertLimitOption('maxSessionRegExpEscapes', maxSessionRegExpEscapes);
   return {
     read: options.read,
     onError: options.onError,
@@ -311,6 +335,7 @@ export function createDeserializerContext(
     plugins: options.plugins,
     maxArrayBufferLength,
     maxArrayLength,
+    maxSessionRegExpEscapes,
     signal: options.signal,
     features: options.features ?? ALL_ENABLED ^ (options.disabledFeatures || 0),
     done: false,
@@ -320,6 +345,8 @@ export function createDeserializerContext(
     littleEndian: true,
     chunks: [],
     chunkSize: 0,
+    staged: EMPTY_BYTES,
+    stagedSize: 0,
     containers: [],
     openPromises: new Set(),
     openStreams: new Set(),
@@ -348,7 +375,7 @@ function bufferedBytes(ctx: DeserializerContext): number {
 }
 
 function availableBytes(ctx: DeserializerContext): number {
-  return bufferedBytes(ctx) + ctx.chunkSize;
+  return bufferedBytes(ctx) + ctx.stagedSize + ctx.chunkSize;
 }
 
 function setBuffer(ctx: DeserializerContext, buffer: Uint8Array): void {
@@ -357,25 +384,57 @@ function setBuffer(ctx: DeserializerContext, buffer: Uint8Array): void {
   ctx.offset = 0;
 }
 
+function clearChunks(ctx: DeserializerContext): void {
+  ctx.chunks = [];
+  ctx.chunkSize = 0;
+  ctx.staged = EMPTY_BYTES;
+  ctx.stagedSize = 0;
+}
+
+// A chunk costs a few hundred bytes of memory on top of its contents, so many
+// tiny chunks would take far more memory than the bytes received. Once there
+// are many of them, their bytes move to `staged`. It doubles when full, so
+// each byte is copied a constant number of times on average.
+function stageSmallChunks(ctx: DeserializerContext): void {
+  const chunks = ctx.chunks;
+  if (chunks.length < MAX_SMALL_CHUNKS || ctx.chunkSize >= chunks.length * SMALL_CHUNK_SIZE) {
+    return;
+  }
+  const size = ctx.stagedSize + ctx.chunkSize;
+  if (size > ctx.staged.length) {
+    const grown = new Uint8Array(Math.max(size, ctx.staged.length * 2));
+    grown.set(ctx.staged.subarray(0, ctx.stagedSize));
+    ctx.staged = grown;
+  }
+  let offset = ctx.stagedSize;
+  for (const chunk of chunks) {
+    ctx.staged.set(chunk, offset);
+    offset += chunk.length;
+  }
+  ctx.stagedSize = size;
+  ctx.chunks = [];
+  ctx.chunkSize = 0;
+}
+
 // Joins the unread bytes and the chunks read so far into one buffer. A
 // single chunk with nothing left over is used as is.
 function joinChunks(ctx: DeserializerContext): void {
   const chunks = ctx.chunks;
   const rest = bufferedBytes(ctx);
-  if (rest === 0 && chunks.length === 1) {
+  if (rest === 0 && ctx.stagedSize === 0 && chunks.length === 1) {
     setBuffer(ctx, chunks[0]);
   } else {
-    const result = new Uint8Array(rest + ctx.chunkSize);
+    const result = new Uint8Array(rest + ctx.stagedSize + ctx.chunkSize);
     result.set(ctx.buffer.subarray(ctx.offset));
-    let offset = rest;
+    result.set(ctx.staged.subarray(0, ctx.stagedSize), rest);
+    let offset = rest + ctx.stagedSize;
     for (let i = 0, len = chunks.length; i < len; i++) {
       result.set(chunks[i], offset);
       offset += chunks[i].length;
     }
     setBuffer(ctx, result);
   }
-  ctx.chunks = [];
-  ctx.chunkSize = 0;
+  clearChunks(ctx);
 }
 
 // Makes the next `length` bytes contiguous. Returns false if they have not
@@ -1696,9 +1755,10 @@ function deserializeRegExp(ctx: DeserializerContext) {
     const escapes = actualPattern.match(REGEXP_PROPERTY_ESCAPE);
     if (escapes) {
       const emoji = actualPattern.match(REGEXP_EMOJI_ESCAPE);
-      ctx.regexpPropertyEscapes -=
-        escapes.length + (emoji ? emoji.length * (REGEXP_EMOJI_ESCAPE_COST - 1) : 0);
-      if (ctx.regexpPropertyEscapes < 0) {
+      const cost = escapes.length + (emoji ? emoji.length * (REGEXP_EMOJI_ESCAPE_COST - 1) : 0);
+      ctx.regexpPropertyEscapes -= cost;
+      ctx.refs.regexpEscapes += cost;
+      if (ctx.regexpPropertyEscapes < 0 || ctx.refs.regexpEscapes > ctx.maxSessionRegExpEscapes) {
         throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.RegExp);
       }
     }
@@ -2250,6 +2310,7 @@ export function pushDeserializeChunk(
     if (chunk.length) {
       ctx.chunks.push(chunk);
       ctx.chunkSize += chunk.length;
+      stageSmallChunks(ctx);
       ctx.inputBytes += chunk.length;
       ctx.refs.inputBytes += chunk.length;
     }
@@ -2277,6 +2338,8 @@ export function abortDeserialize(ctx: DeserializerContext, reason: unknown): voi
     return;
   }
   ctx.aborted = true;
+  // The rest of the payload is not read, so its bytes can be freed.
+  clearChunks(ctx);
   ctx.root.resolver.f(reason);
   for (const id of ctx.containers) {
     const entry = ctx.refs.pendingResolvers.get(id);

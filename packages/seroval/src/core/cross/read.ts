@@ -16,6 +16,7 @@ export type FromCrossJSONOptions = CrossDeserializerContextOptions;
 function createFromCrossJSONContext(options: FromCrossJSONOptions): CrossDeserializerContext {
   return createCrossDeserializerContext({
     maxBase64Length: options.maxBase64Length,
+    maxSessionRegExpEscapes: options.maxSessionRegExpEscapes,
     plugins: resolvePlugins(options.plugins),
     refs: options.refs,
     features: options.features,
