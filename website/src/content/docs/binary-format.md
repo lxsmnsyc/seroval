@@ -186,9 +186,9 @@ Changes how `target` can be modified:
 
 **Sent:** only for a target that is not extensible, right after the target's `Pending` node.
 
-**Decoded:** the flag is applied once the target is complete. Flag `0` is accepted and leaves the target unchanged.
+**Decoded:** the flag is applied once the target is complete, before the target is handed over. The decoder therefore treats a container as closed only when it reads the node after its `Pending` node. Flag `0` is accepted and leaves the target unchanged.
 
-**Rules:** a flag above `3` is malformed.
+**Rules:** a flag above `3` is malformed. So is an `ObjectFlag` that does not directly follow its target's `Pending` node.
 
 ## Primitives
 

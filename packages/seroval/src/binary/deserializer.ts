@@ -131,6 +131,9 @@ interface PendingState {
   length: number;
   // The `ObjectAssign` nodes received for an Array, which fill no slot.
   properties: number;
+  // The value and the flag its `ObjectFlag` node named. It is applied when the
+  // container settles, before anything that waits for it can hand it over.
+  flag: { target: object; flag: SerovalObjectFlags } | undefined;
   // Created only when something waits for the container to settle.
   resolver: PromiseConstructorResolver | undefined;
   // Set when the payload that declared the container failed before the
@@ -287,6 +290,9 @@ export interface DeserializerContext {
   // stream. Later events queue behind it, so they arrive in wire order.
   streamTails: Map<number, Promise<void>>;
   aborted: boolean;
+  // The container whose `Pending` node was the last node read. It is held
+  // open until the next node, which may be its `ObjectFlag`.
+  closing: PendingState | undefined;
   // Waits on a subtree that are still running, so a second wait on the same
   // id joins the first instead of walking the subtree again.
   subtreeWaits: Map<number, Promise<void>>;
@@ -354,6 +360,7 @@ export function createDeserializerContext(
     endingStreams: new Set(),
     streamTails: new Map(),
     aborted: false,
+    closing: undefined,
     subtreeWaits: new Map(),
     regexpPropertyEscapes: MAX_REGEXP_PROPERTY_ESCAPES,
     arrayHoles: maxArrayLength,
@@ -866,6 +873,9 @@ function invalidatePending(ctx: DeserializerContext, entry: PendingState) {
   if (entry.count === 0 && !entry.settled && !entry.failure) {
     entry.settled = true;
     ctx.refs.unsettled--;
+    if (entry.flag) {
+      applyObjectFlag(entry.flag.target, entry.flag.flag);
+    }
     entry.resolver?.s(true);
   }
 }
@@ -911,6 +921,7 @@ function createPending(ctx: DeserializerContext, id: number, length = -1) {
     queue: undefined,
     assignedSlots: undefined,
     failure: undefined,
+    flag: undefined,
   });
   ctx.refs.unsettled++;
   ctx.containers.push(id);
@@ -990,8 +1001,20 @@ function deserializePending(ctx: DeserializerContext) {
     (getRefSync(ctx, id) as unknown[]).length = entry.length;
   }
   entry.declared = true;
-  entry.count += amount;
-  invalidatePending(ctx, entry);
+  // One more than the assignments, which `releaseClosing` takes back.
+  entry.count += amount + 1;
+  ctx.closing = entry;
+}
+
+// Lets the container that was closed last settle, once the node after its
+// `Pending` node is known.
+function releaseClosing(ctx: DeserializerContext): void {
+  const entry = ctx.closing;
+  if (entry) {
+    ctx.closing = undefined;
+    entry.count -= 1;
+    invalidatePending(ctx, entry);
+  }
 }
 
 function deserializeConstant(ctx: DeserializerContext) {
@@ -1268,56 +1291,36 @@ function deserializeArrayAssign(ctx: DeserializerContext) {
   });
 }
 
-function applyObjectFlag(ctx: DeserializerContext, id: number, flag: SerovalObjectFlags): void {
-  const object = getRefSync(ctx, id);
+function applyObjectFlag(target: object, flag: SerovalObjectFlags): void {
   switch (flag) {
     case SerovalObjectFlags.Frozen:
-      Object.freeze(object);
+      Object.freeze(target);
       break;
     case SerovalObjectFlags.NonExtensible:
-      Object.preventExtensions(object);
+      Object.preventExtensions(target);
       break;
     case SerovalObjectFlags.Sealed:
-      Object.seal(object);
+      Object.seal(target);
+      break;
+    default:
       break;
   }
-}
-
-async function deserializeObjectFlagInner(
-  ctx: DeserializerContext,
-  id: number,
-  flag: SerovalObjectFlags,
-  entry: PendingState,
-) {
-  // A flag can only be applied once every property is in place.
-  try {
-    await waitPending(entry);
-  } catch {
-    // The payload failed, and its failure was already reported.
-    return;
-  }
-  applyObjectFlag(ctx, id, flag);
 }
 
 function deserializeObjectFlag(ctx: DeserializerContext) {
-  const object = deserializeRefOf(ctx, SerovalBinaryType.ObjectFlag, FLAG_TARGETS);
+  const id = deserializeRefOf(ctx, SerovalBinaryType.ObjectFlag, FLAG_TARGETS);
   const flag = deserializeByte(ctx) as SerovalObjectFlags;
-  if (flag > SerovalObjectFlags.Frozen) {
-    throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.ObjectFlag);
-  }
-
-  const entry = ctx.refs.pendingResolvers.get(object);
-  if (!entry) {
-    ctx.onError(new SerovalMalformedBinarySourceError());
-    return;
-  }
-  if (entry.failure) {
+  const entry = ctx.closing;
+  // The serializer sends the flag right after the container's `Pending` node.
+  // Anywhere else, the application may already hold the value.
+  if (flag > SerovalObjectFlags.Frozen || !entry || entry !== ctx.refs.pendingResolvers.get(id)) {
     throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.ObjectFlag);
   }
   // Most objects are extensible, so there is nothing to apply.
   if (flag !== SerovalObjectFlags.None) {
-    deserializeObjectFlagInner(ctx, object, flag, entry).catch(ctx.onError);
+    entry.flag = { target: getRefSync(ctx, id) as object, flag };
   }
+  releaseClosing(ctx);
 }
 
 function deserializeArray(ctx: DeserializerContext) {
@@ -2045,6 +2048,9 @@ function deserializeReference(ctx: DeserializerContext) {
 function deserializeChunk(ctx: DeserializerContext) {
   // Read first byte
   const firstByte = deserializeByte(ctx) as SerovalBinaryType;
+  if (firstByte !== SerovalBinaryType.ObjectFlag) {
+    releaseClosing(ctx);
+  }
 
   switch (firstByte) {
     case SerovalBinaryType.Preamble:
@@ -2293,6 +2299,7 @@ export function pumpDeserialize(ctx: DeserializerContext): boolean {
         return false;
       }
     } else if (ctx.done) {
+      releaseClosing(ctx);
       assertComplete(ctx);
       return true;
     } else {

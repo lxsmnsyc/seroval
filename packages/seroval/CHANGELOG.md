@@ -1,5 +1,11 @@
 # seroval
 
+## 1.9.9
+
+### Patch Changes
+
+- Binary `deserialize` and `createDeserializer` now accept the frozen, sealed or non-extensible state of a value only while the value is being built, so later input cannot change a value that was already delivered.
+
 ## 1.9.8
 
 ### Patch Changes
