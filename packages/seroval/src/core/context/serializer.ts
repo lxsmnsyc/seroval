@@ -623,10 +623,59 @@ function serializeArrayItem(
   return '';
 }
 
+// The map runs after the whole literal. A reference to a row in the same
+// record could read its slot before then, so keep those assignments inline.
+function canMapArrayRefs(
+  ctx: BaseSerializerContext,
+  list: SerovalArrayNode['a'],
+): list is SerovalObjectNode[] {
+  // On short lists the callback can cost more than the assignments after Brotli.
+  if (!ctx.assignAll || list.length < 64) {
+    return false;
+  }
+  const first = list[0];
+  const second = list[1];
+  if (
+    !first ||
+    first.t !== SerovalNodeType.Object ||
+    !second ||
+    second.t !== SerovalNodeType.Object
+  ) {
+    return false;
+  }
+  const stride = second.i - first.i;
+  for (let i = 0; i < list.length; i++) {
+    const row = list[i];
+    if (
+      !row ||
+      row.t !== SerovalNodeType.Object ||
+      row.i !== first.i + i * stride ||
+      isSerializerRefMarked(ctx, row.i)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function serializeArray(ctx: SerializerContext, node: SerovalArrayNode): string {
   const id = node.i;
   const list = node.a;
   const len = list.length;
+  if (canMapArrayRefs(ctx.base, list)) {
+    const start = list[0].i;
+    const stride = list[1].i - start;
+    ctx.base.stack.push(id);
+    let values = serializeObject(ctx, list[0]);
+    for (let i = 1; i < len; i++) {
+      values += ',' + serializeObject(ctx, list[i]);
+    }
+    ctx.base.stack.pop();
+    pushObjectFlag(ctx, node.o, id);
+    const index = (stride === 1 ? 'i' : 'i*' + stride) + '+' + start;
+    const callback = createFunction(['v', 'i'], GLOBAL_CONTEXT_REFERENCES + '[' + index + ']=v');
+    return serializeDictionary(ctx, node, '[' + values + '].map(' + callback + ')');
+  }
   if (len > 0) {
     ctx.base.stack.push(id);
     let values = serializeArrayItem(ctx, id, list[0], 0);
