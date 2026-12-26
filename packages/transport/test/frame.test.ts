@@ -51,6 +51,28 @@ describe('frames', () => {
     expect(performance.now() - start).toBeLessThan(2000);
   });
 
+  it('keeps memory close to the bytes received while a frame is incomplete', () => {
+    const gc = (globalThis as { gc?: () => void }).gc;
+    expect(typeof gc, 'run node with --expose-gc').toBe('function');
+    function measure(): number {
+      gc?.();
+      const { heapUsed, arrayBuffers } = process.memoryUsage();
+      return heapUsed + arrayBuffers;
+    }
+    const total = 200_000;
+    const decoder = createFrameDecoder({ onMessage() {} });
+    decoder.push(encodeFrame([0, 'a', 'x'.repeat(total)])[0]);
+    const before = measure();
+    for (let i = 0; i < total; i++) {
+      decoder.push(new Uint8Array(1));
+    }
+    // One object per chunk would take more than 40 MB.
+    expect(measure() - before).toBeLessThan(5_000_000);
+    expect(() => {
+      decoder.end();
+    }).toThrow();
+  });
+
   it('releases chunk buffers once they have been consumed', async () => {
     const gc = (globalThis as { gc?: () => void }).gc;
     expect(typeof gc, 'run node with --expose-gc').toBe('function');
@@ -91,9 +113,9 @@ describe('frames', () => {
     const alive = (refs: WeakRef<ArrayBuffer>[]): number =>
       refs.filter((ref) => ref.deref()).length;
     // A finished frame must not keep its chunks. The unread tail of the last
-    // frame is two pieces; every earlier chunk is collectable.
+    // frame is at most two chunks; every earlier one is collectable.
     expect(alive(aligned.refs)).toBe(0);
-    expect(alive(misaligned.refs)).toBe(2);
+    expect(alive(misaligned.refs)).toBeLessThanOrEqual(2);
     expect(aligned.decoder).not.toBe(misaligned.decoder);
   });
 });

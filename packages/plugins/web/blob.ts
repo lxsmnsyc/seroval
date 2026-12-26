@@ -57,6 +57,9 @@ const BlobPlugin = /* @__PURE__ */ createPlugin<Blob, BlobNode, BlobBinaryData>(
     },
     validate: { type: v.string, bytes: /* @__PURE__ */ v.instanceOf(Promise) },
     async deserialize(data) {
+      // Read the checked field before the wait below, so the blob is built
+      // from the value that was checked.
+      const type = data.type;
       // The serializer sends a fresh payload, promise and buffer for every
       // Blob. Input that shares one between Blob values would make each of
       // them copy the same bytes, so each is claimed once.
@@ -70,9 +73,7 @@ const BlobPlugin = /* @__PURE__ */ createPlugin<Blob, BlobNode, BlobBinaryData>(
       if (!(bytes instanceof ArrayBuffer)) {
         throw new SerovalPluginValidationError('seroval-plugins/web/Blob', 'bytes');
       }
-      return new Blob([claim(bytes, 'seroval-plugins/web/Blob', 'bytes')], {
-        type: data.type,
-      });
+      return new Blob([claim(bytes, 'seroval-plugins/web/Blob', 'bytes')], { type });
     },
   },
 });

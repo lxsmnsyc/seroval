@@ -100,6 +100,10 @@ const FilePlugin = /* @__PURE__ */ createPlugin<File, FileNode, FileBinaryData>(
       buffer: /* @__PURE__ */ v.instanceOf(Promise),
     },
     async deserialize(data) {
+      // Read the checked fields before the wait below, so the file is built
+      // from the values that were checked.
+      const name = data.name;
+      const options = copyFileOptions(data.options);
       // The serializer sends a fresh payload, promise and buffer for every
       // File. Input that shares one between File values would make each of
       // them copy the same bytes, so each is claimed once.
@@ -113,11 +117,7 @@ const FilePlugin = /* @__PURE__ */ createPlugin<File, FileNode, FileBinaryData>(
       if (!(buffer instanceof ArrayBuffer)) {
         throw new SerovalPluginValidationError('seroval-plugins/web/File', 'buffer');
       }
-      return new File(
-        [claim(buffer, 'seroval-plugins/web/File', 'buffer')],
-        data.name,
-        copyFileOptions(data.options),
-      );
+      return new File([claim(buffer, 'seroval-plugins/web/File', 'buffer')], name, options);
     },
   },
 });

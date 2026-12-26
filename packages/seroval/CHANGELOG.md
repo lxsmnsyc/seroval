@@ -1,5 +1,12 @@
 # seroval
 
+## 1.9.10
+
+### Patch Changes
+
+- Binary `deserialize` and `createDeserializer` now send a stream event once its value is complete, and give a plugin its data once every write that can come first is applied, so later input cannot change either one.
+- Binary `deserialize` and `createDeserializer` now reject every plugin whose data holds a value that is still open.
+
 ## 1.9.9
 
 ### Patch Changes

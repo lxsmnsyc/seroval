@@ -1,5 +1,11 @@
 # seroval-plugins
 
+## 1.9.3
+
+### Patch Changes
+
+- `BlobPlugin` and `FilePlugin` now read the name, type and options in binary mode before they wait for the contents.
+
 ## 1.9.2
 
 ### Patch Changes

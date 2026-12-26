@@ -92,8 +92,24 @@ const FREE_REPEATED_PLUGIN_BYTES = 64 * 1024 * 1024;
 // outstanding, and a resolver that fires once the count reaches zero.
 // Most writes take one value, so they are queued without wrapping.
 type QueuedAssignment =
-  | { many: false; ref: number; apply: (value: unknown) => void }
-  | { many: true; refs: number[]; apply: (values: unknown[]) => void };
+  | {
+      many: false;
+      ref: number;
+      apply: (value: unknown) => void;
+      reached?: PromiseConstructorResolver;
+    }
+  | {
+      many: true;
+      refs: number[];
+      apply: (values: unknown[]) => void;
+      reached?: PromiseConstructorResolver;
+    };
+
+// A stream event that waits for its value, or behind one that does.
+interface StreamEvent {
+  value: number;
+  send: (target: Stream<unknown>, value: unknown) => void;
+}
 
 const ignoreRejection = (): void => {};
 
@@ -102,6 +118,12 @@ const DRAINED: QueuedAssignment = {
   many: false,
   ref: 0,
   apply() {},
+};
+
+// Takes the place of a queued stream event once it has been sent.
+const SENT: StreamEvent = {
+  value: 0,
+  send() {},
 };
 
 interface PendingState {
@@ -126,6 +148,9 @@ interface PendingState {
   // wire order. Set while the queue drains. A plain list keeps a queued write
   // as small as its node, even when the plugin never resolves.
   queue: QueuedAssignment[] | undefined;
+  // The queued write whose value is being waited for. Every write before it
+  // has been applied.
+  current: QueuedAssignment | undefined;
   // The declared length of an Array, which every index must stay below. -1
   // for the other containers.
   length: number;
@@ -134,11 +159,35 @@ interface PendingState {
   // The value and the flag its `ObjectFlag` node named. It is applied when the
   // container settles, before anything that waits for it can hand it over.
   flag: { target: object; flag: SerovalObjectFlags } | undefined;
+  // The component whose search goes on once the container settles.
+  search: Component | undefined;
   // Created only when something waits for the container to settle.
   resolver: PromiseConstructorResolver | undefined;
   // Set when the payload that declared the container failed before the
   // container settled. Its waits then fail too, and it takes no more nodes,
   // so a later payload of the session cannot wait on it forever.
+  failure: { reason: unknown } | undefined;
+}
+
+// Settled containers that all reach each other, or a single id, and the state
+// of the search for open containers below it.
+interface Component {
+  // Set once this component was merged into another one.
+  parent: Component | undefined;
+  ids: number[];
+  // Ids whose children are not all known to be complete, and the index of the
+  // first child that is not.
+  todo: { id: number; at: number }[];
+  // What the search of this component waits for: an open container, or
+  // another component. Following `blockedBy` never leads back here, because
+  // components in a cycle are merged.
+  open: PendingState | undefined;
+  blockedBy: Component | undefined;
+  // Components that this one blocks.
+  blocking: Component[];
+  // Waits that end once this component is complete.
+  waits: PromiseConstructorResolver[];
+  // Why the last search failed.
   failure: { reason: unknown } | undefined;
 }
 
@@ -169,6 +218,9 @@ export interface ReferenceMap {
   // no more assignments, so this never has to be undone, and later waits skip
   // these ids instead of walking them again.
   complete: Set<number>;
+  // What the searches for open containers learned about the ids that are not
+  // in `complete` yet.
+  components: Map<number, Component>;
   // Ids whose subtree holds no open container. A closed container takes no
   // more assignments, so this never has to be undone either.
   closed: Set<number>;
@@ -204,6 +256,7 @@ export function createReferenceMap(): ReferenceMap {
     unsettled: 0,
     children: new Map(),
     complete: new Set(),
+    components: new Map(),
     closed: new Set(),
     forwardRefs: false,
     inputBytes: 0,
@@ -286,9 +339,9 @@ export interface DeserializerContext {
   // fails before that.
   settlingPromises: Set<number>;
   endingStreams: Set<number>;
-  // The last stream event that waits on a plugin, or on such an event, per
-  // stream. Later events queue behind it, so they arrive in wire order.
-  streamTails: Map<number, Promise<void>>;
+  // Events per stream that wait for a value to be complete. Later events
+  // queue behind them, so they arrive in wire order.
+  streamQueues: Map<number, StreamEvent[]>;
   aborted: boolean;
   // The container whose `Pending` node was the last node read. It is held
   // open until the next node, which may be its `ObjectFlag`.
@@ -358,7 +411,7 @@ export function createDeserializerContext(
     openStreams: new Set(),
     settlingPromises: new Set(),
     endingStreams: new Set(),
-    streamTails: new Map(),
+    streamQueues: new Map(),
     aborted: false,
     closing: undefined,
     subtreeWaits: new Map(),
@@ -638,6 +691,221 @@ function trackChild(ctx: DeserializerContext, parent: number, child: number): vo
   }
 }
 
+// Tells without a search that no container reachable from `id` is open. False
+// means that a search has to find out.
+function isKnownComplete(refs: ReferenceMap, id: number): boolean {
+  return (
+    refs.unsettled === 0 ||
+    refs.complete.has(id) ||
+    // Not a container, and holds none.
+    (!refs.pendingResolvers.has(id) && !refs.children.has(id))
+  );
+}
+
+function getMerged(component: Component): Component {
+  let current = component;
+  while (current.parent) {
+    // Shorten the chain for the next lookup.
+    current.parent = current.parent.parent ?? current.parent;
+    current = current.parent;
+  }
+  return current;
+}
+
+function getComponent(refs: ReferenceMap, id: number): Component {
+  const known = refs.components.get(id);
+  if (known) {
+    return getMerged(known);
+  }
+  const component: Component = {
+    parent: undefined,
+    ids: [id],
+    todo: [{ id, at: 0 }],
+    open: undefined,
+    blockedBy: undefined,
+    blocking: [],
+    waits: [],
+    failure: undefined,
+  };
+  refs.components.set(id, component);
+  return component;
+}
+
+// Appends the shorter list to the longer one and returns that one, so many
+// merges copy each item only a few times.
+function joinLists<T>(left: T[], right: T[]): T[] {
+  const [target, source] = left.length < right.length ? [right, left] : [left, right];
+  for (const item of source) {
+    target.push(item);
+  }
+  return target;
+}
+
+// Tells if the search of `from` waits for `target`, directly or not.
+function isBlockedBy(refs: ReferenceMap, from: Component, target: Component): boolean {
+  let current = from;
+  while (current.blockedBy) {
+    chargeWalk(refs, 1);
+    current = getMerged(current.blockedBy);
+    if (current === target) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Merges `from`, and every component on the way from it to `target`.
+function mergeCycle(target: Component, from: Component): void {
+  let current = from;
+  while (current !== target) {
+    const next = getMerged(current.blockedBy!);
+    current.parent = target;
+    current.blockedBy = undefined;
+    target.ids = joinLists(target.ids, current.ids);
+    target.todo = joinLists(target.todo, current.todo);
+    target.blocking = joinLists(target.blocking, current.blocking);
+    target.waits = joinLists(target.waits, current.waits);
+    current = next;
+  }
+}
+
+// Clears what the components that waited for `component` wait for, and returns
+// them.
+function releaseBlocked(component: Component): Component[] {
+  const released: Component[] = [];
+  for (const item of component.blocking) {
+    const blocked = getMerged(item);
+    if (blocked !== component && blocked.blockedBy && getMerged(blocked.blockedBy) === component) {
+      blocked.blockedBy = undefined;
+      released.push(blocked);
+    }
+  }
+  component.blocking = [];
+  return released;
+}
+
+// Ends every wait on the component, and on those it blocks, with an error. A
+// later wait searches again from where this one stopped.
+function failSearch(start: Component, reason: unknown): void {
+  const queue = [start];
+  for (const component of queue) {
+    component.open = undefined;
+    component.failure = { reason };
+    for (const wait of component.waits) {
+      wait.f(reason);
+    }
+    component.waits = [];
+    for (const blocked of releaseBlocked(component)) {
+      queue.push(blocked);
+    }
+  }
+}
+
+// Goes on with the search of one component until it is complete or blocked.
+// Returns the components to go on with next.
+function searchComponent(refs: ReferenceMap, component: Component): Component[] {
+  while (component.todo.length > 0) {
+    chargeWalk(refs, 1);
+    const item = component.todo[component.todo.length - 1];
+    const entry = refs.pendingResolvers.get(item.id);
+    if (entry && !entry.settled) {
+      if (entry.failure) {
+        throw entry.failure.reason;
+      }
+      component.open = entry;
+      entry.search = component;
+      return [];
+    }
+    const children = refs.children.get(item.id);
+    if (!children || item.at === children.length) {
+      component.todo.pop();
+      continue;
+    }
+    const child = children[item.at];
+    // A settled container does not hold a child that is not declared: the
+    // write that named it failed.
+    if (!refs.types.has(child) || isKnownComplete(refs, child)) {
+      item.at++;
+      continue;
+    }
+    const next = getComponent(refs, child);
+    if (next === component) {
+      item.at++;
+      continue;
+    }
+    // Only a component that blocks another one can be part of a cycle.
+    if (component.blocking.length > 0 && isBlockedBy(refs, next, component)) {
+      item.at++;
+      mergeCycle(component, next);
+      continue;
+    }
+    component.blockedBy = next;
+    next.blocking.push(component);
+    return next.open || next.blockedBy ? [] : [next];
+  }
+  for (const id of component.ids) {
+    refs.complete.add(id);
+    refs.components.delete(id);
+  }
+  for (const wait of component.waits) {
+    wait.s(undefined);
+  }
+  return releaseBlocked(component);
+}
+
+/**
+ * Searches for open containers below a component, until it is complete or
+ * something blocks it.
+ *
+ * Many values can wait on one large value, so all searches share what they
+ * learn. A settled container takes no more children, which makes every finding
+ * final: a complete child stays complete, and containers that reach each other
+ * are merged for good. A search that meets an open container stops there, and
+ * goes on from the same place once that container settles. Each link between
+ * two containers is therefore followed once, however many values wait and
+ * however many containers settle one by one.
+ */
+function runSearch(refs: ReferenceMap, start: Component): void {
+  const queue = [start];
+  while (queue.length > 0) {
+    const component = queue.pop()!;
+    component.failure = undefined;
+    try {
+      for (const next of searchComponent(refs, component)) {
+        queue.push(next);
+      }
+    } catch (error) {
+      failSearch(component, error);
+    }
+  }
+}
+
+// Goes on with the search that an open container blocked, now that it settled.
+function resumeSearch(refs: ReferenceMap, entry: PendingState): void {
+  const component = entry.search;
+  if (component) {
+    entry.search = undefined;
+    // A search that failed since then no longer waits for the container.
+    if (component.open === entry) {
+      component.open = undefined;
+      runSearch(refs, component);
+    }
+  }
+}
+
+// Tells if a container reachable from `id` has not settled, or if finding out
+// failed. A wait on `id` then reports the failure.
+function isSubtreeOpen(refs: ReferenceMap, id: number): boolean {
+  if (isKnownComplete(refs, id)) {
+    return false;
+  }
+  const component = getComponent(refs, id);
+  if (!component.open && !component.blockedBy) {
+    runSearch(refs, component);
+  }
+  return !refs.complete.has(id);
+}
+
 /**
  * Waits until every container reachable from `id` has applied all of its
  * assignments. A node's ref resolves with its *shell* as early as possible so
@@ -653,9 +921,8 @@ function trackChild(ctx: DeserializerContext, parent: number, child: number): vo
  * payload of plugin A holding plugin B whose payload holds A is beyond that
  * guard and is not supported.
  *
- * Many nodes can wait on one large subtree (several Promise nodes settled with
- * the same value, say), so a finished walk records its ids in `complete` and a
- * wait on an id that is already being walked joins that walk.
+ * Returns `undefined` when there is nothing to wait for. Waits on the same id
+ * share one promise.
  */
 // Returns the wait itself, with no async frame of its own, so a plugin that
 // waits on a value that never settles holds only its own frame.
@@ -664,7 +931,7 @@ function awaitSubtree(
   id: number,
   owner?: number,
 ): Promise<void> | undefined {
-  if (ctx.refs.unsettled === 0 || ctx.refs.complete.has(id)) {
+  if (!isSubtreeOpen(ctx.refs, id)) {
     return undefined;
   }
   // Every container in a plugin's payload was closed before the Plugin node,
@@ -674,18 +941,25 @@ function awaitSubtree(
   // steps over the containers that hold its own value, so it cannot be
   // shared.
   if (owner != null && ctx.refs.forwardRefs) {
-    return walkSubtree(ctx, id, owner);
+    return walkOwnPayload(ctx, id, owner);
   }
   let wait = ctx.subtreeWaits.get(id);
   if (!wait) {
-    wait = walkSubtree(ctx, id, undefined);
+    const component = getComponent(ctx.refs, id);
+    if (component.failure) {
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- The wait fails with the reason the search failed with, as given.
+      return Promise.reject(component.failure.reason);
+    }
+    const resolver = PROMISE_CONSTRUCTOR();
+    component.waits.push(resolver);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The search resolves it with nothing.
+    wait = resolver.p as Promise<void>;
     ctx.subtreeWaits.set(id, wait);
   }
   return wait;
 }
 
-function chargeWalk(ctx: DeserializerContext, steps: number): void {
-  const refs = ctx.refs;
+function chargeWalk(refs: ReferenceMap, steps: number): void {
   refs.walkSteps += steps;
   if (refs.walkSteps > refs.inputBytes * WALK_STEPS_PER_BYTE + FREE_WALK_STEPS) {
     throw new SerovalBinaryWorkLimitError();
@@ -728,17 +1002,21 @@ function getPluginWeight(ctx: DeserializerContext, id: number): number {
     return cached;
   }
   let weight = 0;
+  // A container that holds the value of a plugin still being built can name an
+  // id that is declared later, so its weight is not known yet.
+  let undeclared = false;
   const seen = new Set<number>([id]);
   const queue = [id];
   for (let i = 0; i < queue.length; i++) {
     const current = queue[i];
+    undeclared ||= !refs.types.has(current);
     weight += getPluginInputSize(ctx, current);
     if (refs.types.get(current) === SerovalBinaryType.Plugin) {
       continue;
     }
     const children = refs.children.get(current);
     if (children) {
-      chargeWalk(ctx, children.length + 1);
+      chargeWalk(ctx.refs, children.length + 1);
       for (const child of children) {
         if (!seen.has(child)) {
           seen.add(child);
@@ -747,7 +1025,9 @@ function getPluginWeight(ctx: DeserializerContext, id: number): number {
       }
     }
   }
-  refs.pluginWeights.set(id, weight);
+  if (!undeclared) {
+    refs.pluginWeights.set(id, weight);
+  }
   return weight;
 }
 
@@ -776,7 +1056,7 @@ function chargePluginInputs(ctx: DeserializerContext, options: number): void {
     }
     const children = refs.children.get(current);
     if (children) {
-      chargeWalk(ctx, children.length + 1);
+      chargeWalk(ctx.refs, children.length + 1);
       for (const child of children) {
         if (!seen.has(child)) {
           seen.add(child);
@@ -787,11 +1067,43 @@ function chargePluginInputs(ctx: DeserializerContext, options: number): void {
   }
 }
 
-async function walkSubtree(
+function holdsRef(item: QueuedAssignment, id: number): boolean {
+  return item.many ? item.refs.includes(id) : item.ref === id;
+}
+
+/**
+ * Waits until a container that holds the value of the plugin `owner` has
+ * applied every write it can before that value exists: those ahead of the
+ * first write that needs it. The writes after it are applied once the plugin
+ * is done, so the plugin's payload does not change while the plugin uses it.
+ */
+function waitBeforeOwner(
   ctx: DeserializerContext,
-  id: number,
-  owner: number | undefined,
-): Promise<void> {
+  entry: PendingState,
+  owner: number,
+): Promise<unknown> | undefined {
+  if (!entry.failure && !entry.settled) {
+    if (entry.current && holdsRef(entry.current, owner)) {
+      return undefined;
+    }
+    if (entry.queue) {
+      chargeWalk(ctx.refs, entry.queue.length);
+      for (const item of entry.queue) {
+        if (holdsRef(item, owner)) {
+          item.reached ??= PROMISE_CONSTRUCTOR();
+          return item.reached.p;
+        }
+      }
+    }
+  }
+  // No write is left that needs the plugin's value, so the container settles
+  // without it.
+  return waitPending(entry);
+}
+
+// Waits like `awaitSubtree` for a payload that may hold the value of the
+// plugin `owner`, which is still being built.
+async function walkOwnPayload(ctx: DeserializerContext, id: number, owner: number): Promise<void> {
   const complete = ctx.refs.complete;
   const seen = new Set<number>([id]);
   const queue = [id];
@@ -807,26 +1119,25 @@ async function walkSubtree(
     if (entry) {
       const held = ctx.refs.children.get(current);
       let blocked = false;
-      if (held && owner != null) {
-        chargeWalk(ctx, held.length);
+      if (held) {
+        chargeWalk(ctx.refs, held.length);
         blocked = held.indexOf(owner) !== -1;
       }
-      if (blocked) {
-        skipped = true;
-      } else {
-        const wait = waitPending(entry);
-        if (wait) {
-          await wait;
-        }
+      skipped ||= blocked;
+      const wait = blocked ? waitBeforeOwner(ctx, entry, owner) : waitPending(entry);
+      if (wait) {
+        await wait;
       }
     }
     // Re-read: more assignments may have been parsed while awaiting.
     const children = ctx.refs.children.get(current);
     if (children) {
-      chargeWalk(ctx, children.length + 1);
+      chargeWalk(ctx.refs, children.length + 1);
       for (let j = 0, len = children.length; j < len; j++) {
         const child = children[j];
-        if (!seen.has(child) && !complete.has(child)) {
+        // A child that is not declared yet is not marked as seen: another
+        // container can still get it once it is declared.
+        if (!seen.has(child) && !complete.has(child) && ctx.refs.types.has(child)) {
           seen.add(child);
           queue.push(child);
         }
@@ -834,15 +1145,10 @@ async function walkSubtree(
     }
   }
   // Every container reached was settled, and a settled container takes no
-  // more children, so each id walked heads a finished subtree. An id that is
-  // not declared yet proves nothing: a failed assignment can name it, and a
-  // later node can still declare it as an open container.
+  // more children, so each id walked heads a finished subtree.
   if (!skipped) {
-    const types = ctx.refs.types;
     for (const walked of queue) {
-      if (types.has(walked)) {
-        complete.add(walked);
-      }
+      complete.add(walked);
     }
   }
 }
@@ -877,6 +1183,7 @@ function invalidatePending(ctx: DeserializerContext, entry: PendingState) {
       applyObjectFlag(entry.flag.target, entry.flag.flag);
     }
     entry.resolver?.s(true);
+    resumeSearch(ctx.refs, entry);
   }
 }
 
@@ -914,11 +1221,13 @@ function createPending(ctx: DeserializerContext, id: number, length = -1) {
     declared: false,
     inflight: 0,
     settled: false,
+    search: undefined,
     resolver: undefined,
     received: 0,
     length,
     properties: 0,
     queue: undefined,
+    current: undefined,
     assignedSlots: undefined,
     failure: undefined,
     flag: undefined,
@@ -1209,6 +1518,8 @@ async function drainAssignments(
     const item = queue[i];
     // Drop the applied write, so a long queue does not keep every closure.
     queue[i] = DRAINED;
+    entry.current = item;
+    item.reached?.s(undefined);
     try {
       if (item.many) {
         const values: unknown[] = [];
@@ -1222,6 +1533,7 @@ async function drainAssignments(
     } catch (err) {
       ctx.onError(err);
     } finally {
+      entry.current = undefined;
       trackInflight(ctx, container, -1);
       popPendingState(ctx, container);
     }
@@ -1352,45 +1664,82 @@ function assertOpenStream(ctx: DeserializerContext, type: SerovalBinaryType, str
   }
 }
 
-// Sends one stream event. An event whose value is a plugin still being built
-// waits for it, and every later event of the stream waits behind it, so the
-// events keep their order and none arrives after the stream ended.
+/**
+ * Reads a value to hand over to the application, once every container in it
+ * is complete. A complete value takes no more writes or flags, so no later node
+ * can change it. The result is boxed so that a promise is not adopted.
+ */
+async function readCompleteValue(
+  ctx: DeserializerContext,
+  type: SerovalBinaryType,
+  ref: number,
+): Promise<{ value: unknown }> {
+  // Read the value without adopting it.
+  const result = await getRefAsync(ctx, ref);
+  await awaitSubtree(ctx, ref);
+  // The value must also be closed, so no later chunk can change it.
+  const entry = ctx.refs.pendingResolvers.get(ref);
+  if (entry && !entry.settled) {
+    throw new SerovalMalformedBinaryTypeError(type);
+  }
+  return result;
+}
+
+// Sends one stream event. An event whose value is still being built waits for
+// it, and every later event of the stream waits behind it, so the events keep
+// their order and none arrives after the stream ended.
 function queueStreamEvent(
   ctx: DeserializerContext,
   stream: number,
   value: number,
   send: (target: Stream<unknown>, value: unknown) => void,
 ): void {
-  const tail = ctx.streamTails.get(stream);
-  if (!tail && !ctx.refs.deferred.has(value)) {
-    try {
-      send(getRefSync(ctx, stream) as Stream<unknown>, getRefSync(ctx, value));
-    } catch (error) {
-      ctx.onError(error);
-    }
+  const queue = ctx.streamQueues.get(stream);
+  if (queue) {
+    queue.push({ value, send });
     return;
   }
-  ctx.streamTails.set(stream, sendQueuedStreamEvent(ctx, stream, tail, value, send));
-}
-
-async function sendQueuedStreamEvent(
-  ctx: DeserializerContext,
-  stream: number,
-  previous: Promise<void> | undefined,
-  value: number,
-  send: (target: Stream<unknown>, value: unknown) => void,
-): Promise<void> {
-  // The previous event never rejects: its errors go to `onError`.
-  await previous;
+  if (ctx.refs.deferred.has(value) || isSubtreeOpen(ctx.refs, value)) {
+    const events = [{ value, send }];
+    ctx.streamQueues.set(stream, events);
+    // The drain reports each event's error through `onError`.
+    drainStreamEvents(ctx, stream, events).catch(ignoreRejection);
+    return;
+  }
   try {
-    const resolved = (await getRefAsync(ctx, value)).value;
-    // An aborted payload already threw into the stream.
-    if (!ctx.aborted) {
-      send(getRefSync(ctx, stream) as Stream<unknown>, resolved);
-    }
+    send(getRefSync(ctx, stream) as Stream<unknown>, getRefSync(ctx, value));
   } catch (error) {
     ctx.onError(error);
   }
+}
+
+// Sends queued events one at a time. A plain list keeps each waiting event as
+// small as its node, even when the first one never completes.
+async function drainStreamEvents(
+  ctx: DeserializerContext,
+  stream: number,
+  events: StreamEvent[],
+): Promise<void> {
+  for (let i = 0; i < events.length; i++) {
+    const { value, send } = events[i];
+    // Drop the sent event, so a long queue does not keep every one.
+    events[i] = SENT;
+    try {
+      const { value: complete } = await readCompleteValue(ctx, SerovalBinaryType.StreamNext, value);
+      // An aborted payload already threw into the stream.
+      if (ctx.aborted) {
+        break;
+      }
+      send(getRefSync(ctx, stream) as Stream<unknown>, complete);
+    } catch (error) {
+      // An aborted payload already reported why it failed.
+      if (ctx.aborted) {
+        break;
+      }
+      ctx.onError(error);
+    }
+  }
+  ctx.streamQueues.delete(stream);
 }
 
 function sendNext(target: Stream<unknown>, value: unknown): void {
@@ -1690,16 +2039,16 @@ async function deserializePromiseFulfillInner(
   if (ctx.refs.types.get(value) === SerovalBinaryType.Promise) {
     throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.PromiseSuccess);
   }
-  // Read the value without adopting it.
-  const resolvingValue = (await getRefAsync(ctx, value)).value;
   // Same contract as the root: a settled Promise hands over a finished value.
-  await awaitSubtree(ctx, value);
+  const { value: resolvingValue } = await readCompleteValue(
+    ctx,
+    SerovalBinaryType.PromiseSuccess,
+    value,
+  );
   // Reject thenables before any `then` method can run. The check runs after
   // the wait, with no await before the resolver call: a later chunk can
-  // assign `then` to the value while the subtree builds. The value must also
-  // be closed, so no later chunk can make it a thenable for the consumer.
-  const entry = ctx.refs.pendingResolvers.get(value);
-  if ((entry && !entry.settled) || isThenable(resolvingValue)) {
+  // assign `then` to the value while the subtree builds.
+  if (isThenable(resolvingValue)) {
     throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.PromiseSuccess);
   }
   ctx.settlingPromises.delete(resolver);
@@ -1881,8 +2230,15 @@ function assertClosedPayload(ctx: DeserializerContext, options: number): void {
   }
   const seen = new Set<number>([options]);
   const queue = [options];
+  // An id that is not declared yet can still be declared as an open container,
+  // so nothing that reaches one is known to stay closed.
+  let undeclared = false;
   for (let i = 0; i < queue.length; i++) {
     const current = queue[i];
+    if (!ctx.refs.types.has(current)) {
+      undeclared = true;
+      continue;
+    }
     const entry = ctx.refs.pendingResolvers.get(current);
     if (entry && !entry.declared) {
       throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.Plugin);
@@ -1890,7 +2246,7 @@ function assertClosedPayload(ctx: DeserializerContext, options: number): void {
     const children = ctx.refs.children.get(current);
     if (children) {
       // A failed check is not remembered, so later payloads can repeat it.
-      chargeWalk(ctx, children.length + 1);
+      chargeWalk(ctx.refs, children.length + 1);
       for (const child of children) {
         if (!seen.has(child) && !closed.has(child)) {
           seen.add(child);
@@ -1899,8 +2255,10 @@ function assertClosedPayload(ctx: DeserializerContext, options: number): void {
       }
     }
   }
-  for (const walked of queue) {
-    closed.add(walked);
+  if (!undeclared) {
+    for (const walked of queue) {
+      closed.add(walked);
+    }
   }
 }
 
@@ -1929,7 +2287,7 @@ async function deserializeRootInner(ctx: DeserializerContext, ref: number) {
   if (pending) {
     ctx.root.found = true;
     try {
-      ctx.root.resolver.s({ value: await pending });
+      ctx.root.resolver.s(await readCompleteValue(ctx, SerovalBinaryType.Root, ref));
     } catch (err) {
       ctx.root.resolver.f(err);
     }
@@ -2353,6 +2711,14 @@ export function abortDeserialize(ctx: DeserializerContext, reason: unknown): voi
     if (entry && !entry.settled && !entry.failure) {
       entry.failure = { reason };
       entry.resolver?.f(reason);
+      if (entry.search?.open === entry) {
+        failSearch(entry.search, reason);
+      }
+      if (entry.queue) {
+        for (const item of entry.queue) {
+          item.reached?.f(reason);
+        }
+      }
     }
   }
   // The failure is already reported through `onError`. The promises are

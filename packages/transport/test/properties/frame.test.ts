@@ -162,18 +162,41 @@ describe('the size limit', () => {
 describe('frames in many chunks', () => {
   // The decoder drops consumed chunks in bulk once a frame has more than a
   // thousand of them. The 200,000 chunk timing check stays in `test/frame.test.ts`.
-  it('decodes a large frame sent in single bytes', () => {
+  // It also joins small ones, by their sizes.
+  it('decodes large frames sent in chunks of any sizes', () => {
+    // Repeated until the bytes run out.
+    const sizesArb = fc.oneof(
+      fc.constant([1]),
+      fc.array(
+        fc.oneof(
+          fc.integer({ min: 1, max: 8 }),
+          fc.integer({ min: 1, max: 600 }),
+          fc.integer({ min: 1020, max: 1030 }),
+        ),
+        { minLength: 1, maxLength: 12 },
+      ),
+    );
+    const dataArb = fc.uint8Array({ minLength: 2500, maxLength: 4000 });
     fc.assert(
-      fc.property(fc.uint8Array({ minLength: 2500, maxLength: 4000 }), keyArb, (data, key) => {
-        const bytes = encode([[0, key, data]]);
-        const singles: Uint8Array[] = [];
-        for (let i = 0; i < bytes.length; i++) {
-          singles.push(bytes.subarray(i, i + 1));
+      fc.property(dataArb, dataArb, keyArb, sizesArb, (first, second, key, sizes) => {
+        const sent: Message[] = [
+          [0, key, first],
+          [0, key, second],
+        ];
+        const bytes = encode(sent);
+        const chunks: Uint8Array[] = [];
+        for (let i = 0, at = 0; at < bytes.length; i++) {
+          const size = sizes[i % sizes.length];
+          chunks.push(bytes.slice(at, at + size));
+          at += size;
         }
-        const result = decodeAll(singles);
+        // The messages are compared at the end, so a buffer that the decoder
+        // wrote to after it handed out a view of it would show.
+        const result = decodeAll(chunks);
         expect(result.error).toBeUndefined();
-        expect(result.messages).toHaveLength(1);
-        expect(sameMessage(result.messages[0], [0, key, data])).toBe(true);
+        expect(result.messages).toHaveLength(2);
+        expect(sameMessage(result.messages[0], sent[0])).toBe(true);
+        expect(sameMessage(result.messages[1], sent[1])).toBe(true);
       }),
       { ...FUZZ_PARAMETERS, numRuns: Math.max(10, Math.floor(FUZZ_PARAMETERS.numRuns! / 10)) },
     );

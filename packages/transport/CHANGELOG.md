@@ -1,5 +1,11 @@
 # @seroval/transport
 
+## 0.2.1
+
+### Patch Changes
+
+- The frame decoder now joins small chunks as they arrive, so a frame sent in many small chunks takes memory close to its size.
+
 ## 0.2.0
 
 ### Minor Changes

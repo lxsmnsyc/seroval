@@ -22,6 +22,9 @@ const FRAME_HEADER_SIZE = 12;
 /** The default `maxFrameSize`, in bytes. */
 const DEFAULT_MAX_FRAME_SIZE = 64 * 1024 * 1024;
 
+/** Pieces smaller than this are joined with the one before them. */
+const SMALL_PIECE_SIZE = 1024;
+
 /** The first byte of the data of a frame that carries bytes. */
 const BYTES_TAG = 0x00;
 /** The tag and the key size that come before the key in such a frame. */
@@ -193,8 +196,35 @@ export function createFrameDecoder(options: FrameDecoderOptions): FrameDecoder {
     }
   }
 
-  // Removes the first `count` bytes. Pieces are only joined when the bytes
-  // span more than one, so each byte is copied at most once.
+  // Adds a piece. A piece costs a few hundred bytes of memory on top of its
+  // contents, so many tiny pieces would take far more memory than the bytes
+  // received. A small piece is therefore joined with the pieces before it that
+  // are not larger. A byte is copied once when it arrives, and then only into
+  // a piece at least twice the size of the one it was in, so about ten times
+  // at most.
+  function addPiece(chunk: Uint8Array): void {
+    let start = pieces.length;
+    let total = chunk.length;
+    while (total < SMALL_PIECE_SIZE && start > head && pieces[start - 1].length <= total) {
+      start--;
+      total += pieces[start].length;
+    }
+    if (start === pieces.length) {
+      pieces.push(chunk);
+      return;
+    }
+    const joined = new Uint8Array(total);
+    let offset = 0;
+    for (let i = start; i < pieces.length; i++) {
+      joined.set(pieces[i], offset);
+      offset += pieces[i].length;
+    }
+    joined.set(chunk, offset);
+    pieces.length = start;
+    pieces.push(joined);
+  }
+
+  // Removes the first `count` bytes. The pieces they span are joined.
   function take(count: number): Uint8Array {
     if (count === 0) {
       return new Uint8Array(0);
@@ -231,7 +261,7 @@ export function createFrameDecoder(options: FrameDecoderOptions): FrameDecoder {
       if (chunk.length === 0) {
         return;
       }
-      pieces.push(chunk);
+      addPiece(chunk);
       length += chunk.length;
       for (;;) {
         // Read the header, and refuse the frame before its data is buffered.

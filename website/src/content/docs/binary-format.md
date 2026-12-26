@@ -673,6 +673,8 @@ Type `12` (`0C`). 9 bytes.
 
 Sends `value` as the next value of `target`. A stream can receive any number of these.
 
+**Decoded:** the event is sent once every container in `value` is complete. Later events of the stream wait behind it. `StreamThrow` and `StreamReturn` work the same way.
+
 ### StreamThrow
 
 Type `13` (`0D`). 9 bytes.
