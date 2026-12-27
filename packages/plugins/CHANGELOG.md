@@ -1,5 +1,11 @@
 # seroval-plugins
 
+## 1.9.4
+
+### Patch Changes
+
+- `HeadersPlugin` and `FormDataPlugin` now reject input that lists the same entry more than once by reference. Equal entries that are sent separately still work.
+
 ## 1.9.3
 
 ### Patch Changes

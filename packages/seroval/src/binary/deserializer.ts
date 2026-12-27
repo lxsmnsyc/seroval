@@ -87,6 +87,9 @@ const FREE_WALK_STEPS = 65_536;
 // some, such as many URLs with the same address.
 const REPEATED_PLUGIN_BYTES_PER_BYTE = 64;
 const FREE_REPEATED_PLUGIN_BYTES = 64 * 1024 * 1024;
+// The size from which each reference to a string or buffer counts, and not
+// only the first one in a plugin's payload.
+const MIN_REPEATED_INPUT_SIZE = 128;
 
 // The join state of a container: how many child assignments are still
 // outstanding, and a resolver that fires once the count reaches zero.
@@ -108,6 +111,8 @@ type QueuedAssignment =
 // A stream event that waits for its value, or behind one that does.
 interface StreamEvent {
   value: number;
+  // The event ends the stream.
+  final: boolean;
   send: (target: Stream<unknown>, value: unknown) => void;
 }
 
@@ -123,6 +128,7 @@ const DRAINED: QueuedAssignment = {
 // Takes the place of a queued stream event once it has been sent.
 const SENT: StreamEvent = {
   value: 0,
+  final: false,
   send() {},
 };
 
@@ -191,6 +197,20 @@ interface Component {
   failure: { reason: unknown } | undefined;
 }
 
+// What one plugin payload holds, or what lies below a value that plugins got
+// more than once.
+interface PluginReach {
+  // Bytes of the strings and buffers below the value.
+  bytes: number;
+  // How many times a plugin got the value again.
+  repeats: number;
+  // Ids that are already counted, so a value that comes again, or that points
+  // back at its stream, adds nothing.
+  seen: Set<number>;
+  // Set for the payload of a plugin, which gets its values for the first time.
+  payload: boolean;
+}
+
 export interface ReferenceMap {
   // Map id to its deserialized value. Identity is known synchronously for
   // every node except a Plugin, so the value is stored raw - no promise, no
@@ -236,14 +256,27 @@ export interface ReferenceMap {
   // Unicode property escapes that the RegExp nodes of every payload used.
   regexpEscapes: number;
   // Ids that an earlier plugin's payload reached, and the bytes of strings
-  // and buffers handed to plugins again. A plugin parses or copies what it gets, so one long
-  // string shared by many plugin values would be parsed once per value.
+  // and buffers handed to plugins again. A plugin parses or copies what it
+  // gets, so one long string shared by many plugin values would be parsed once
+  // per value.
   pluginInputs: Set<number>;
+  // Buffers that a plugin got, on their own or through a view.
+  pluginBuffers: Set<ArrayBufferLike>;
+  // Bytes of the large BigInt nodes. A bigint does not tell its own size.
+  bigintSizes: Map<number, number>;
   repeatedPluginBytes: number;
   // Strings and buffers below each container that an earlier plugin's
   // payload reached, in bytes. A later plugin that reaches the container
   // again is charged these bytes without walking it again.
-  pluginWeights: Map<number, number>;
+  pluginWeights: Map<number, PluginReach>;
+  // Values that each Promise settled with and each Stream sent. They are not
+  // in `children`, because waits do not go past a Promise or a Stream.
+  delivered: Map<number, Set<number>>;
+  // Promises that settled and streams that ended, which deliver no more.
+  finished: Set<number>;
+  // What holds each Promise or Stream that can still deliver a value, so that
+  // the value is counted when it arrives.
+  pluginWaiters: Map<number, Set<PluginReach>>;
 }
 
 export function createReferenceMap(): ReferenceMap {
@@ -263,8 +296,13 @@ export function createReferenceMap(): ReferenceMap {
     walkSteps: 0,
     regexpEscapes: 0,
     pluginInputs: new Set(),
+    pluginBuffers: new Set(),
+    bigintSizes: new Map(),
     repeatedPluginBytes: 0,
     pluginWeights: new Map(),
+    delivered: new Map(),
+    finished: new Set(),
+    pluginWaiters: new Map(),
   };
 }
 
@@ -966,20 +1004,45 @@ function chargeWalk(refs: ReferenceMap, steps: number): void {
   }
 }
 
-// The size of a string or buffer that a plugin would parse or copy.
+// The size of a string, a buffer or a bigint that a plugin would parse or copy.
 function getPluginInputSize(ctx: DeserializerContext, id: number): number {
-  const type = ctx.refs.types.get(id);
   const value = ctx.refs.values.get(id);
-  // A nested plugin hands on the value it built, which may be a string or a
-  // buffer it got from its own payload.
-  const nested = type === SerovalBinaryType.Plugin;
-  if ((nested || type === SerovalBinaryType.String) && typeof value === 'string') {
+  switch (ctx.refs.types.get(id)) {
+    case SerovalBinaryType.String:
+    case SerovalBinaryType.ArrayBuffer:
+    case SerovalBinaryType.TypedArray:
+    case SerovalBinaryType.BigIntTypedArray:
+    case SerovalBinaryType.DataView:
+      return getByteSize(value);
+    case SerovalBinaryType.BigInt:
+      return ctx.refs.bigintSizes.get(id) ?? 0;
+    case SerovalBinaryType.Plugin:
+      // A nested plugin hands on the value it built, which may be a string or
+      // a buffer it got from its own payload.
+      return value instanceof Error ? getByteSize(value.message) : getByteSize(value);
+    default:
+      // The strings and buffers of any other node are nodes of their own.
+      return 0;
+  }
+}
+
+function getByteSize(value: unknown): number {
+  if (typeof value === 'string') {
     return value.length;
   }
-  if ((nested || type === SerovalBinaryType.ArrayBuffer) && value instanceof ArrayBuffer) {
+  // A view counts the bytes it shows, so many small views may share a buffer.
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
     return value.byteLength;
   }
   return 0;
+}
+
+function getInputBuffer(ctx: DeserializerContext, id: number): ArrayBufferLike | undefined {
+  const value = ctx.refs.values.get(id);
+  if (ArrayBuffer.isView(value)) {
+    return value.buffer;
+  }
+  return value instanceof ArrayBuffer ? value : undefined;
 }
 
 function addRepeatedPluginBytes(ctx: DeserializerContext, bytes: number): void {
@@ -993,76 +1056,175 @@ function addRepeatedPluginBytes(ctx: DeserializerContext, bytes: number): void {
   }
 }
 
-// The bytes of the distinct strings and buffers below a value. A plugin's
-// payload is closed, so this never changes and is walked once.
-function getPluginWeight(ctx: DeserializerContext, id: number): number {
-  const refs = ctx.refs;
-  const cached = refs.pluginWeights.get(id);
-  if (cached !== undefined) {
-    return cached;
+/**
+ * Counts another reference to a value that `reach` already holds. A payload can
+ * name one long string many times, and a plugin that reads each entry parses
+ * it as often. Short ones cost about as much as the entry itself.
+ */
+function chargeRepeatedInput(ctx: DeserializerContext, reach: PluginReach, id: number): void {
+  let input: number | undefined = id;
+  switch (ctx.refs.types.get(id)) {
+    case SerovalBinaryType.Boxed:
+    case SerovalBinaryType.Error:
+    case SerovalBinaryType.AggregateError:
+    case SerovalBinaryType.RegExp:
+      // The first child is the text or number that the value is made of.
+      input = ctx.refs.children.get(id)?.[0];
+      break;
+    default:
+      break;
   }
-  let weight = 0;
-  // A container that holds the value of a plugin still being built can name an
-  // id that is declared later, so its weight is not known yet.
-  let undeclared = false;
-  const seen = new Set<number>([id]);
-  const queue = [id];
+  const size = input === undefined ? 0 : getPluginInputSize(ctx, input);
+  if (size >= MIN_REPEATED_INPUT_SIZE) {
+    reach.bytes += size;
+    if (reach.payload) {
+      addRepeatedPluginBytes(ctx, size);
+    }
+  }
+}
+
+// Counts the ids in `queue`, and everything a plugin can read from them, that
+// `reach` does not hold yet.
+function extendPluginReach(ctx: DeserializerContext, reach: PluginReach, queue: number[]): void {
+  const refs = ctx.refs;
+  const { seen, payload } = reach;
+  for (const id of queue) {
+    seen.add(id);
+  }
   for (let i = 0; i < queue.length; i++) {
     const current = queue[i];
-    undeclared ||= !refs.types.has(current);
-    weight += getPluginInputSize(ctx, current);
-    if (refs.types.get(current) === SerovalBinaryType.Plugin) {
+    if (payload && refs.pluginInputs.has(current)) {
+      // An earlier plugin got the value. It is charged by its weight and not
+      // walked again, so many plugin values may share one large value.
+      const weight = getPluginWeight(ctx, current);
+      weight.repeats++;
+      addRepeatedPluginBytes(ctx, weight.bytes);
       continue;
+    }
+    const size = getPluginInputSize(ctx, current);
+    reach.bytes += size;
+    const type = refs.types.get(current);
+    if (payload) {
+      refs.pluginInputs.add(current);
+      // A new view of a buffer that a plugin already got repeats its bytes.
+      const buffer = getInputBuffer(ctx, current);
+      if (buffer) {
+        if (refs.pluginBuffers.has(buffer)) {
+          addRepeatedPluginBytes(ctx, size);
+        }
+        refs.pluginBuffers.add(buffer);
+      }
+    }
+    // A plugin gets the value a nested plugin built, not that plugin's
+    // payload, so the walk stops there. Its built value counts above.
+    if (type === SerovalBinaryType.Plugin) {
+      continue;
+    }
+    if (
+      (type === SerovalBinaryType.Promise || type === SerovalBinaryType.Stream) &&
+      !refs.finished.has(current)
+    ) {
+      const waiters = refs.pluginWaiters.get(current);
+      if (waiters) {
+        waiters.add(reach);
+      } else {
+        refs.pluginWaiters.set(current, new Set([reach]));
+      }
     }
     const children = refs.children.get(current);
     if (children) {
-      chargeWalk(ctx.refs, children.length + 1);
+      chargeWalk(refs, children.length + 1);
       for (const child of children) {
         if (!seen.has(child)) {
           seen.add(child);
           queue.push(child);
+          continue;
+        }
+        chargeRepeatedInput(ctx, reach, child);
+      }
+    }
+    const delivered = refs.delivered.get(current);
+    if (delivered) {
+      chargeWalk(refs, delivered.size + 1);
+      for (const value of delivered) {
+        if (seen.has(value)) {
+          chargeRepeatedInput(ctx, reach, value);
+        } else {
+          seen.add(value);
+          queue.push(value);
         }
       }
     }
   }
-  if (!undeclared) {
-    refs.pluginWeights.set(id, weight);
+}
+
+// The bytes of the strings and buffers below a value. A plugin's payload is
+// closed, so the value is walked once. Only what its promises and streams
+// deliver later is added, by `trackDelivery`.
+function getPluginWeight(ctx: DeserializerContext, id: number): PluginReach {
+  const refs = ctx.refs;
+  const cached = refs.pluginWeights.get(id);
+  if (cached) {
+    return cached;
   }
+  const weight: PluginReach = { bytes: 0, repeats: 0, seen: new Set(), payload: false };
+  extendPluginReach(ctx, weight, [id]);
+  // A container that holds the value of a plugin still being built can name an
+  // id that is declared later, so its weight is not known yet.
+  for (const current of weight.seen) {
+    if (!refs.types.has(current)) {
+      return weight;
+    }
+  }
+  refs.pluginWeights.set(id, weight);
   return weight;
 }
 
 /**
- * Counts the strings and buffers in a plugin's payload that an earlier plugin
- * value already got. Their bytes may not outgrow the input, so a payload
- * cannot make plugins parse one long string thousands of times. A value that
- * an earlier payload reached is charged by its weight and not walked again,
- * so many plugin values may share one large value.
+ * Counts the strings and buffers in a plugin's payload that a plugin already
+ * got. Their bytes may not outgrow the input, so a payload cannot make plugins
+ * parse one long string thousands of times.
  */
 function chargePluginInputs(ctx: DeserializerContext, options: number): void {
+  extendPluginReach(ctx, { bytes: 0, repeats: 0, seen: new Set(), payload: true }, [options]);
+}
+
+/**
+ * Records the value a Promise settles with or a Stream sends, right before it
+ * is handed over. A plugin that already got the Promise or Stream gets the
+ * value too, so it counts like the rest of that plugin's payload.
+ */
+function trackDelivery(
+  ctx: DeserializerContext,
+  source: number,
+  value: number,
+  final: boolean,
+): void {
   const refs = ctx.refs;
-  const seen = new Set<number>([options]);
-  const queue = [options];
-  for (let i = 0; i < queue.length; i++) {
-    const current = queue[i];
-    if (refs.pluginInputs.has(current)) {
-      addRepeatedPluginBytes(ctx, getPluginWeight(ctx, current));
-      continue;
-    }
-    refs.pluginInputs.add(current);
-    // A plugin gets the value a nested plugin built, not that plugin's
-    // payload, so the walk stops there. Its built value counts above.
-    if (refs.types.get(current) === SerovalBinaryType.Plugin) {
-      continue;
-    }
-    const children = refs.children.get(current);
-    if (children) {
-      chargeWalk(ctx.refs, children.length + 1);
-      for (const child of children) {
-        if (!seen.has(child)) {
-          seen.add(child);
-          queue.push(child);
-        }
+  // A stream that sends one value many times hands over the same value.
+  let known = false;
+  const delivered = refs.delivered.get(source);
+  if (delivered) {
+    known = delivered.has(value);
+    delivered.add(value);
+  } else {
+    refs.delivered.set(source, new Set([value]));
+  }
+  const waiters = refs.pluginWaiters.get(source);
+  if (final) {
+    refs.finished.add(source);
+    refs.pluginWaiters.delete(source);
+  }
+  if (waiters && !known) {
+    chargeWalk(refs, waiters.size);
+    for (const reach of waiters) {
+      const before = reach.bytes;
+      if (reach.seen.has(value)) {
+        chargeRepeatedInput(ctx, reach, value);
+      } else {
+        extendPluginReach(ctx, reach, [value]);
       }
+      addRepeatedPluginBytes(ctx, (reach.bytes - before) * reach.repeats);
     }
   }
 }
@@ -1359,7 +1521,11 @@ function deserializeString(ctx: DeserializerContext) {
 function deserializeBigint(ctx: DeserializerContext) {
   const id = deserializeId(ctx, SerovalBinaryType.BigInt);
   const length = deserializeUint(ctx);
-  const value = decodeBigintValue(readBytes(ctx, length & BIGINT_LENGTH_MASK));
+  const size = length & BIGINT_LENGTH_MASK;
+  const value = decodeBigintValue(readBytes(ctx, size));
+  if (size >= MIN_REPEATED_INPUT_SIZE) {
+    ctx.refs.bigintSizes.set(id, size);
+  }
   upsert(ctx, id, (length & BIGINT_NEGATIVE_FLAG) === 0 ? value : -value);
 }
 
@@ -1575,6 +1741,7 @@ function deserializeObjectAssign(ctx: DeserializerContext) {
     entry.properties++;
   }
   claimAssignmentSlot(SerovalBinaryType.ObjectAssign, entry, getRefSync(ctx, key));
+  trackChild(ctx, object, key);
   trackChild(ctx, object, value);
   runAssignment(ctx, object, value, (resolved) => {
     assignProperty(
@@ -1692,20 +1859,24 @@ function queueStreamEvent(
   ctx: DeserializerContext,
   stream: number,
   value: number,
+  final: boolean,
   send: (target: Stream<unknown>, value: unknown) => void,
 ): void {
   const queue = ctx.streamQueues.get(stream);
   if (queue) {
-    queue.push({ value, send });
+    queue.push({ value, final, send });
     return;
   }
   if (ctx.refs.deferred.has(value) || isSubtreeOpen(ctx.refs, value)) {
-    const events = [{ value, send }];
+    const events = [{ value, final, send }];
     ctx.streamQueues.set(stream, events);
     // The drain reports each event's error through `onError`.
     drainStreamEvents(ctx, stream, events).catch(ignoreRejection);
     return;
   }
+  // An event over the limit stops the payload, which ends the stream with the
+  // error. Skipping it could drop the last event and leave the stream open.
+  trackDelivery(ctx, stream, value, final);
   try {
     send(getRefSync(ctx, stream) as Stream<unknown>, getRefSync(ctx, value));
   } catch (error) {
@@ -1721,7 +1892,7 @@ async function drainStreamEvents(
   events: StreamEvent[],
 ): Promise<void> {
   for (let i = 0; i < events.length; i++) {
-    const { value, send } = events[i];
+    const { value, final, send } = events[i];
     // Drop the sent event, so a long queue does not keep every one.
     events[i] = SENT;
     try {
@@ -1730,6 +1901,7 @@ async function drainStreamEvents(
       if (ctx.aborted) {
         break;
       }
+      trackDelivery(ctx, stream, value, final);
       send(getRefSync(ctx, stream) as Stream<unknown>, complete);
     } catch (error) {
       // An aborted payload already reported why it failed.
@@ -1737,6 +1909,11 @@ async function drainStreamEvents(
         break;
       }
       ctx.onError(error);
+      // Like in `queueStreamEvent`, the limit stops the payload.
+      if (error instanceof SerovalBinaryWorkLimitError) {
+        abortDeserialize(ctx, error);
+        break;
+      }
     }
   }
   ctx.streamQueues.delete(stream);
@@ -1758,7 +1935,7 @@ function deserializeStreamNext(ctx: DeserializerContext) {
   const stream = deserializeRef(ctx, SerovalBinaryType.StreamNext, SerovalBinaryType.Stream);
   const value = deserializeValueRef(ctx, SerovalBinaryType.StreamNext);
   assertOpenStream(ctx, SerovalBinaryType.StreamNext, stream);
-  queueStreamEvent(ctx, stream, value, sendNext);
+  queueStreamEvent(ctx, stream, value, false, sendNext);
 }
 
 // Ends a stream. It stays in `endingStreams` until its last event is sent,
@@ -1773,7 +1950,7 @@ function endStream(
   assertOpenStream(ctx, type, stream);
   ctx.openStreams.delete(stream);
   ctx.endingStreams.add(stream);
-  queueStreamEvent(ctx, stream, value, (target, resolved) => {
+  queueStreamEvent(ctx, stream, value, true, (target, resolved) => {
     ctx.endingStreams.delete(stream);
     send(target, resolved);
   });
@@ -1828,6 +2005,7 @@ function deserializeError(ctx: DeserializerContext) {
   const message = deserializeRef(ctx, SerovalBinaryType.Error, SerovalBinaryType.String);
   const construct = deserializeKnownValue(SerovalBinaryType.Error, ERROR_CONSTRUCTOR, tag);
   createPending(ctx, id);
+  trackChild(ctx, id, message);
   const text = getRefSync(ctx, message) as string;
   upsert(
     ctx,
@@ -2051,6 +2229,7 @@ async function deserializePromiseFulfillInner(
   if (isThenable(resolvingValue)) {
     throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.PromiseSuccess);
   }
+  trackDelivery(ctx, resolver, value, true);
   ctx.settlingPromises.delete(resolver);
   if (success) {
     currentResolver.s(resolvingValue);
@@ -2115,6 +2294,7 @@ function deserializeRegExp(ctx: DeserializerContext) {
       }
     }
   }
+  trackChild(ctx, id, pattern);
   upsert(ctx, id, new RegExp(actualPattern, actualFlags));
 }
 
@@ -2122,6 +2302,7 @@ function deserializeAggregateError(ctx: DeserializerContext) {
   const id = deserializeId(ctx, SerovalBinaryType.AggregateError);
   const message = deserializeRef(ctx, SerovalBinaryType.AggregateError, SerovalBinaryType.String);
   createPending(ctx, id);
+  trackChild(ctx, id, message);
   const text = getRefSync(ctx, message) as string;
   upsert(
     ctx,
@@ -2182,7 +2363,10 @@ async function buildPluginValue(
   options: number,
 ): Promise<unknown> {
   const actualTag = getRefSync(ctx, tag) as string;
-  const actualOptions = getRefSync(ctx, options);
+  // The payload can be the value of another plugin that is still being built.
+  const actualOptions = ctx.refs.deferred.has(options)
+    ? (await getRefAsync(ctx, options)).value
+    : getRefSync(ctx, options);
   chargePluginInputs(ctx, options);
 
   if (ctx.plugins) {
@@ -2267,6 +2451,10 @@ function deserializePlugin(ctx: DeserializerContext) {
   const tag = deserializeRef(ctx, SerovalBinaryType.Plugin, SerovalBinaryType.String);
   const options = deserializeValueRef(ctx, SerovalBinaryType.Plugin);
 
+  // A plugin that is its own payload would wait for itself forever.
+  if (options === id) {
+    throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.Plugin);
+  }
   assertClosedPayload(ctx, options);
   trackChild(ctx, id, options);
   // A Plugin is the one node whose identity is not known synchronously, so it
@@ -2337,6 +2525,7 @@ function deserializeIterator(ctx: DeserializerContext) {
 function deserializeAsyncIterator(ctx: DeserializerContext) {
   const id = deserializeId(ctx, SerovalBinaryType.AsyncIterator);
   const stream = deserializeRef(ctx, SerovalBinaryType.AsyncIterator, SerovalBinaryType.Stream);
+  trackChild(ctx, id, stream);
   upsert(ctx, id, streamToAsyncIterable(getRefSync(ctx, stream) as Stream<unknown>));
 }
 

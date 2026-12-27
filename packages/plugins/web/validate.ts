@@ -48,6 +48,9 @@ export function copyEntries<T>(list: Entry<T>[], tag: string, field: string): En
   claim(list, tag, field);
   const result: Entry<T>[] = [];
   for (const entry of list) {
+    // Each entry is a pair of its own, so the input cannot list one long pair
+    // many times for the constructor to parse each time.
+    claim(entry, tag, field);
     result.push([entry[0], entry[1]]);
   }
   return result;

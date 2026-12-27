@@ -1,5 +1,12 @@
 # seroval
 
+## 1.9.11
+
+### Patch Changes
+
+- Binary `deserialize` and `createDeserializer` now count more of the data that plugins get again, such as typed arrays, bigints, error messages, long keys, and what promises and streams deliver. Past the limit they throw `SerovalBinaryWorkLimitError`.
+- Binary mode now decodes a plugin value whose `binary.serialize` returned the value of another plugin.
+
 ## 1.9.10
 
 ### Patch Changes
