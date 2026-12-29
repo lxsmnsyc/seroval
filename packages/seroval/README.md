@@ -2,7 +2,7 @@
 
 > Serialize JS values into strings — cyclic references, deduplication, and dozens of built-in types
 
-[![NPM](https://img.shields.io/npm/v/seroval.svg)](https://www.npmjs.com/package/seroval) [![JavaScript Style Guide](https://badgen.net/badge/code%20style/airbnb/ff5a5f?icon=airbnb)](https://github.com/airbnb/javascript)
+[![NPM](https://img.shields.io/npm/v/seroval.svg)](https://www.npmjs.com/package/seroval) [![Socket Badge](https://badge.socket.dev/npm/package/seroval)](https://socket.dev/npm/package/seroval) [![JavaScript Style Guide](https://badgen.net/badge/code%20style/airbnb/ff5a5f?icon=airbnb)](https://github.com/airbnb/javascript)
 
 `seroval` turns a live JavaScript value into a string you can embed in an HTML
 `<script>` or send over the wire, then turn back into an equivalent value. It
