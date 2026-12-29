@@ -29,6 +29,12 @@ crossSerialize(b, { refs });
 
 The second call sends nothing new. `b` was already sent as `$R[1]`, so the output only refers to it.
 
+## Arrays of objects
+
+For arrays of at least 64 newly created plain objects, the default JavaScript output can use one `map` to store all the rows in `$R`. Each row keeps its own slot, so later scripts and streamed chunks can still refer to the array, individual rows and their nested objects.
+
+The row indices in `$R` must be evenly spaced. For example, if each row contains one new nested object, the rows occupy every other slot. An extra nested object in one row can break that spacing. If the spacing varies, or another part of the same record refers to even one row, the whole array uses individual assignments instead.
+
 ## Declaring $R
 
 The output expects `$R` to exist before it runs. `getCrossReferenceHeader` returns a script that creates it. Send the header once, before the first script.

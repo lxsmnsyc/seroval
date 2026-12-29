@@ -24,9 +24,9 @@ const SHARED_ENTRY_PARAMETERS = { ...FUZZ_PARAMETERS, examples: [[createSharedEn
 const promisedValueArb = valueArb.filter((value) => !isAdoptedValue(value));
 
 // Runs cross-reference output the way a page would: `$R` holds the references.
-function evaluateCross(source: string): unknown {
+function evaluateCross(source: string, refs: unknown[] = []): unknown {
   // oxlint-disable-next-line no-new-func, no-implied-eval, no-unsafe-call -- The fuzzer runs the output it just produced.
-  return new Function('$R', `return ${source}`)([]) as unknown;
+  return new Function('$R', `return ${source}`)(refs) as unknown;
 }
 
 // Writes the JSON node tree out as text and reads it back, as a transport would.
@@ -88,6 +88,59 @@ describe('round trip', () => {
       }),
       SHARED_ENTRY_PARAMETERS,
     );
+  });
+
+  it('keeps rows and their nested objects addressable across records with shared refs', () => {
+    const batch = fc.record({
+      length: fc.integer({ min: 64, max: 100 }),
+      children: fc.integer({ min: 0, max: 3 }),
+      pick: fc.nat(),
+      frozen: fc.boolean(),
+    });
+    fc.assert(
+      fc.property(fc.array(batch, { minLength: 1, maxLength: 4 }), (batches) => {
+        const refs = new Map<unknown, number>();
+        const received: unknown[] = [];
+        const records: unknown[] = [];
+        const copies: unknown[] = [];
+        const selections: unknown[] = [];
+        for (const { length, children, pick, frozen } of batches) {
+          const rows = Array.from({ length }, (_, id) => {
+            const row: Record<string, unknown> = { id };
+            for (let j = 0; j < children; j++) {
+              row[j] = { id, j };
+            }
+            return frozen ? Object.freeze(row) : row;
+          });
+          const selected = rows[pick % length];
+          selections.push(rows, selected, selected[0]);
+          const output = crossSerialize(rows, { refs });
+          expect(output).toContain('.map(');
+          records.push(rows);
+          copies.push(evaluateCross(output, received));
+        }
+        records.push(selections);
+        copies.push(evaluateCross(crossSerialize(selections, { refs }), received));
+        expectSame(copies, records);
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+
+  it('keeps individual assignments when a row is shared or the spacing changes', () => {
+    const rows = Array.from({ length: 64 }, (_, id) => ({ id }));
+    const shared = { rows, selected: rows[40] };
+    const uneven = rows.slice();
+    uneven[40] = Object.assign({}, rows[40], { extra: {} });
+    const sparse = rows.slice();
+    sparse.length++;
+    for (const input of [shared, uneven, sparse, rows.slice(1), [rows[0], ...rows]]) {
+      const output = crossSerialize(input);
+      expect(output).not.toContain('.map(');
+      expectSame(evaluateCross(output), input);
+    }
+    expect(crossSerialize(rows, { assignSharedRefsOnly: true })).not.toContain('.map(');
+    expect(serialize(rows)).not.toContain('.map(');
   });
 
   it('toCrossJSON and fromCrossJSON', () => {
