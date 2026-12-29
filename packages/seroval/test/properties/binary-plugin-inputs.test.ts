@@ -555,6 +555,48 @@ describe('bytes that binary plugins get again', () => {
     },
   );
 
+  it('count a stream event that was first sent before its value existed', async () => {
+    const w = new Writer();
+    const tag = w.string('test/pass');
+    const text = w.string('a'.repeat(SIZE));
+    const stream = w.id();
+    w.node(STREAM, stream).byte(0);
+    w.node(PLUGIN, w.id(), tag, stream).node(ROOT, w.current());
+    const cut = w.bytes().length;
+    // The first event names an id that is declared right after it.
+    const late = w.id();
+    w.node(STREAM_NEXT, stream, late);
+    w.node(ARRAY, late, COUNT);
+    for (let i = 0; i < COUNT; i++) {
+      w.node(ARRAY_ASSIGN, late, i, text);
+    }
+    w.node(PENDING, late, COUNT);
+    w.node(STREAM_NEXT, stream, late);
+    const bytes = w.bytes();
+    const chunks = [bytes.subarray(0, cut), bytes.subarray(cut)];
+    const errors: unknown[] = [];
+    function collect(error: unknown): void {
+      errors.push(error);
+    }
+    await binary
+      .deserialize({
+        plugins: [PassPlugin],
+        async read() {
+          // The plugin gets its stream before the events arrive.
+          await waitForTasks();
+          return chunks.shift();
+        },
+        onError: collect,
+      })
+      .catch(collect);
+    await waitForTasks();
+    let limited = false;
+    for (const error of errors) {
+      limited ||= error instanceof SerovalBinaryWorkLimitError;
+    }
+    expect(limited).toBe(true);
+  });
+
   it.each([false, true])(
     'end a stream whose last event passes the limit, queued: %s',
     async (queued) => {

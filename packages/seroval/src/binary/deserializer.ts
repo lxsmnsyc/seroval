@@ -1874,11 +1874,22 @@ function queueStreamEvent(
     drainStreamEvents(ctx, stream, events).catch(ignoreRejection);
     return;
   }
+  // An event that names a missing value is not sent, so it is not counted
+  // either. Counting it would hide a later event that sends the same id.
+  let target: Stream<unknown>;
+  let actual: unknown;
+  try {
+    target = getRefSync(ctx, stream) as Stream<unknown>;
+    actual = getRefSync(ctx, value);
+  } catch (error) {
+    ctx.onError(error);
+    return;
+  }
   // An event over the limit stops the payload, which ends the stream with the
   // error. Skipping it could drop the last event and leave the stream open.
   trackDelivery(ctx, stream, value, final);
   try {
-    send(getRefSync(ctx, stream) as Stream<unknown>, getRefSync(ctx, value));
+    send(target, actual);
   } catch (error) {
     ctx.onError(error);
   }
