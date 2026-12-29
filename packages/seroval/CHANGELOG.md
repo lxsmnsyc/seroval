@@ -1,5 +1,12 @@
 # seroval
 
+## 1.9.12
+
+### Patch Changes
+
+- ea65dec: Binary `deserialize` and `createDeserializer` now count a stream event only once its value exists. An event that named a missing value was counted before it failed, so the same value sent again was not counted.
+- d6b09ab: Binary `deserialize` now stops the payload when the work limit (SRV029) is passed while a promise settles. It used to reject only that promise and keep decoding, which left later values uncounted.
+
 ## 1.9.11
 
 ### Patch Changes
