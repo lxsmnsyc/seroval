@@ -645,6 +645,91 @@ describe('bytes that binary plugins get again', () => {
     },
   );
 
+  it('hand over nothing more once a promise passed the limit', async () => {
+    const streams = 300;
+    const w = new Writer();
+    const tag = w.string('test/pass');
+    const text = w.string('a'.repeat(SIZE));
+    const first = w.id();
+    w.node(STREAM, first).byte(0);
+    const promise = w.id();
+    w.node(PROMISE, promise);
+    const options = w.id();
+    w.node(ARRAY, options, 2);
+    w.node(ARRAY_ASSIGN, options, 0, first).node(ARRAY_ASSIGN, options, 1, promise);
+    w.node(PENDING, options, 2);
+    w.node(PLUGIN, w.id(), tag, options).node(ROOT, w.current());
+    const later: number[] = [];
+    for (let i = 0; i < streams; i++) {
+      later.push(w.id());
+      w.node(STREAM, w.current()).byte(0);
+    }
+    // The promise passes the limit with a value that also names the streams.
+    const value = w.id();
+    w.node(ARRAY, value, streams + COUNT);
+    for (let i = 0; i < streams; i++) {
+      w.node(ARRAY_ASSIGN, value, i, later[i]);
+    }
+    for (let i = 0; i < COUNT; i++) {
+      w.node(ARRAY_ASSIGN, value, streams + i, text);
+    }
+    w.node(PENDING, value, streams + COUNT).node(PROMISE_SUCCESS, promise, value);
+    const cut = w.bytes().length;
+    // More input raises the limit again. Then the streams send the text.
+    w.string('b'.repeat(SIZE));
+    for (const stream of later) {
+      w.node(STREAM_NEXT, first, stream);
+    }
+    for (const stream of later) {
+      w.node(STREAM_NEXT, stream, text);
+    }
+    const bytes = w.bytes();
+    let received = 0;
+    function receive(item: unknown): void {
+      if (typeof item === 'string') {
+        received += item.length;
+      } else if (Array.isArray(item)) {
+        for (const entry of item) {
+          receive(entry);
+        }
+      } else if (item instanceof Promise) {
+        item.then(receive, () => {});
+      } else if (typeof item === 'object' && item !== null && 'on' in item) {
+        (item as { on(listener: object): void }).on({ next: receive, throw() {}, return() {} });
+      }
+    }
+    // The plugin reads what it gets, also what arrives later.
+    const ReadPlugin = createPlugin<object, never, unknown>({
+      tag: 'test/pass',
+      test: () => false,
+      parse: {},
+      serialize: () => '',
+      deserialize: () => undefined as never,
+      binary: {
+        serialize: () => undefined,
+        deserialize(data) {
+          receive(data);
+          return {};
+        },
+      },
+    });
+    const chunks = [bytes.subarray(0, cut), bytes.subarray(cut)];
+    await binary
+      .deserialize({
+        plugins: [ReadPlugin],
+        async read() {
+          await waitForTasks();
+          return chunks.shift();
+        },
+        onError() {},
+      })
+      .catch(() => {});
+    await waitForTasks();
+    expect(received).toBeLessThanOrEqual(
+      bytes.length * REPEATED_BYTES_PER_BYTE + FREE_REPEATED_BYTES,
+    );
+  });
+
   it('count a small view by its own size, not by its buffer', async () => {
     const ViewPlugin = createPlugin<View, never, { bytes: Uint8Array }>({
       tag: 'test/view',

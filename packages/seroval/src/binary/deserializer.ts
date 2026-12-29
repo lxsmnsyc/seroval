@@ -425,9 +425,16 @@ export function createDeserializerContext(
   const maxSessionRegExpEscapes =
     options.maxSessionRegExpEscapes ?? DEFAULT_MAX_SESSION_REGEXP_ESCAPES;
   assertLimitOption('maxSessionRegExpEscapes', maxSessionRegExpEscapes);
-  return {
+  const ctx: DeserializerContext = {
     read: options.read,
-    onError: options.onError,
+    // The work limit stops the payload wherever it is reported. A count that
+    // stopped half way leaves values that later nodes would hand over uncounted.
+    onError(error) {
+      options.onError(error);
+      if (error instanceof SerovalBinaryWorkLimitError) {
+        abortDeserialize(ctx, error);
+      }
+    },
     refs: options.refs || createReferenceMap(),
     plugins: options.plugins,
     maxArrayBufferLength,
@@ -462,6 +469,7 @@ export function createDeserializerContext(
       read: false,
     },
   };
+  return ctx;
 }
 
 async function readChunk(ctx: DeserializerContext) {
