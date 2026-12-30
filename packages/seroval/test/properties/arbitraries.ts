@@ -235,6 +235,19 @@ function addArrayProperties([items, extras]: [unknown[], Record<string, unknown>
   return items;
 }
 
+// Inserts an item and keeps the holes. `splice` would call the own
+// `constructor` key that a generated array can have.
+function insertItem(items: unknown[], place: number, item: unknown): void {
+  for (let i = items.length; i > place; i--) {
+    if (i - 1 in items) {
+      items[i] = items[i - 1];
+    } else {
+      Reflect.deleteProperty(items, i);
+    }
+  }
+  items[place] = item;
+}
+
 // Error classes that seroval does not know. A decoded error is a built-in one
 // that carries the class name.
 class CustomError extends Error {}
@@ -603,7 +616,14 @@ export function createArbitraries({ createReference }: ArbitrariesOptions): Arbi
       const copy: unknown[] = [];
       copy.length = value.length;
       for (const key of Object.keys(value)) {
-        copy[Number(key)] = copyValue(value[Number(key)]);
+        // Defined under the key itself. A key such as `8e6` is not an index, and
+        // as a number it would make the array millions of items long.
+        Object.defineProperty(copy, key, {
+          value: copyValue(Reflect.get(value, key)),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
       }
       return copy;
     }
@@ -662,7 +682,7 @@ export function createArbitraries({ createReference }: ArbitrariesOptions): Arbi
       const holder = containers[from % containers.length];
       const target = containers[to % containers.length];
       if (Array.isArray(holder)) {
-        holder.splice(place % (holder.length + 1), 0, target);
+        insertItem(holder, place % (holder.length + 1), target);
       } else if (holder instanceof Map) {
         // The link goes among the entries, so entries follow a cycle.
         const entries = [...holder];
