@@ -25,7 +25,7 @@ import {
   toJSONAsync,
 } from '../../src';
 import { FUZZ_PARAMETERS } from './arbitraries';
-import { SerovalNodeType } from '../../src/core/constants';
+import { SerovalNodeType, Symbols } from '../../src/core/constants';
 import {
   createArrayNode,
   createIndexedValueNode,
@@ -343,6 +343,91 @@ describe('untrusted JSON array symbol keys', () => {
       }),
       FUZZ_PARAMETERS,
     );
+  });
+});
+
+describe('untrusted JSON iterator keys', () => {
+  // A loop over an object calls what it holds under `Symbol.iterator`, and
+  // `for await` calls what is under `Symbol.asyncIterator`. The encoder
+  // writes only its own iterator node there. Any other node, such as a
+  // reference to a registered function, is refused.
+  function forgeIteratorKey(
+    root: SerovalNode,
+    symbol: Symbols,
+  ): { record: { k: unknown[]; v: SerovalNode[] }; index: number } | undefined {
+    const [value, object] = root.t === SerovalNodeType.Array ? root.a : [];
+    if (!value || !object || object.t !== SerovalNodeType.Object) {
+      return undefined;
+    }
+    const record = object.p as { k: unknown[]; v: SerovalNode[] };
+    for (let index = 0; index < record.k.length; index++) {
+      const key = record.k[index] as SerovalNode | string;
+      if (typeof key !== 'string' && key.t === SerovalNodeType.WKSymbol) {
+        (key as { s: Symbols }).s = symbol;
+        // The value moves, so no id is defined twice.
+        record.v[index] = value;
+        (root as { a: unknown[] }).a[0] = createStringNode('moved');
+        return { record, index };
+      }
+    }
+    return undefined;
+  }
+
+  const symbolArb = fc.constantFrom(Symbols.Iterator, Symbols.AsyncIterator);
+
+  function createSource(value: unknown): unknown[] {
+    return [
+      value,
+      {
+        *[Symbol.iterator]() {
+          yield 1;
+        },
+      },
+    ];
+  }
+
+  it('fromJSON refuses any other node under an iterator symbol', async () => {
+    await fc.assert(
+      fc.asyncProperty(valueArb, symbolArb, async (value, symbol) => {
+        const json = toJSON(createSource(value));
+        expect(() => fromJSON(json)).not.toThrow();
+        fc.pre(forgeIteratorKey(json.t, symbol) !== undefined);
+        const calls = countReferenceCalls();
+        expectRefused(() => fromJSON(json));
+        await expectNoReferenceCall(calls);
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+
+  it('fromCrossJSON refuses any other node under an iterator symbol', async () => {
+    await fc.assert(
+      fc.asyncProperty(valueArb, symbolArb, async (value, symbol) => {
+        const node = toCrossJSON(createSource(value));
+        expect(() => fromCrossJSON(node, { refs: new Map() })).not.toThrow();
+        fc.pre(forgeIteratorKey(node, symbol) !== undefined);
+        const calls = countReferenceCalls();
+        expectRefused(() => fromCrossJSON(node, { refs: new Map() }));
+        await expectNoReferenceCall(calls);
+      }),
+      FUZZ_PARAMETERS,
+    );
+  });
+
+  it('refuses a registered function under an iterator symbol', () => {
+    for (const id of findFunctionReferenceIds()) {
+      for (const symbol of [Symbols.Iterator, Symbols.AsyncIterator]) {
+        const json = toJSON(createSource(0));
+        const forged = forgeIteratorKey(json.t, symbol);
+        expect(forged).toBeDefined();
+        forged!.record.v[forged!.index] = {
+          t: SerovalNodeType.Reference,
+          i: 90,
+          s: id,
+        } as unknown as SerovalNode;
+        expectRefused(() => fromJSON(json));
+      }
+    }
   });
 });
 

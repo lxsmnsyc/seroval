@@ -750,6 +750,57 @@ describe('binary decoder integrity', () => {
     expect(errors[0]).toBeInstanceOf(SerovalMalformedBinaryTypeError);
   });
 
+  it('rejects any node but its own iterator under an iterator symbol', async () => {
+    // A loop over the object calls what it holds under `Symbol.iterator`,
+    // and `for await` what is under `Symbol.asyncIterator`. A registered
+    // function there would be called by the loop.
+    let calls = 0;
+    createReference('hardening:iterator-key', () => {
+      calls++;
+      return [][Symbol.iterator]();
+    });
+    const wkSymbol = (id: number, tag: number): Uint8Array => node(6, u32(id), tag);
+    const asyncIteratorNode = (id: number, stream: number): Uint8Array =>
+      node(37, u32(id), u32(stream));
+    // Each writes the value as id 1.
+    const forged: Record<string, Uint8Array[]> = {
+      reference: [stringNode(5, 'hardening:iterator-key'), referenceNode(1, 5)],
+      boxed: [stringNode(5, 'hardening:iterator-key'), referenceNode(6, 5), boxedNode(1, 6)],
+      number: [numberNode(1, 1)],
+      iterator: [sequenceNode(5, -1, -1), pending(5, 0), iteratorNode(1, 5)],
+      asyncIterator: [streamNode(5), asyncIteratorNode(1, 5)],
+    };
+    // The tags of `Symbol.asyncIterator` and `Symbol.iterator`, each with the
+    // one value that the serializer writes under it.
+    for (const [tag, own] of [
+      [0, 'asyncIterator'],
+      [3, 'iterator'],
+    ] as const) {
+      for (const [name, value] of Object.entries(forged)) {
+        const { settled, errors } = feed([
+          preamble(),
+          ...value,
+          wkSymbol(2, tag),
+          objectNode(3),
+          objectAssign(3, 2, 1),
+          pending(3, 1),
+          root(3),
+        ]);
+        const result = await settled;
+        if (name === own) {
+          // An open stream ends the payload with another error.
+          for (const error of errors) {
+            expect(error, name).not.toBeInstanceOf(SerovalMalformedBinaryTypeError);
+          }
+        } else {
+          expect(result.status, name).toBe('rejected');
+          expect(errors[0], name).toBeInstanceOf(SerovalMalformedBinaryTypeError);
+        }
+      }
+    }
+    expect(calls).toBe(0);
+  });
+
   it('rejects a boxed Iterator under a key other than Symbol.iterator', async () => {
     // Object() returns a function as is, so a Boxed node around an Iterator
     // would carry the function past the key check above.

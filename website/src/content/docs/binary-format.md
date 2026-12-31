@@ -823,6 +823,7 @@ The decoder treats its input as untrusted. Each node's own limits are listed und
 - A `ref` points to an `id` that was already declared, with a node type that the referencing node accepts.
 - Every enumerated byte has a known value. This covers the byte order, constants, symbols, error constructors, typed array constructors, `Temporal` types and `ObjectFlag` flags. The `Stream` live byte is `0` or `1`.
 - A container gets no assignments after its `Pending` node, only one `Pending` node, and exactly as many assignments as its `Pending` amount.
+- The `data` of a `Plugin` is complete when the plugin gets it: every `id` in it is declared, and every container in it has its `Pending` node.
 - When the input ends:
   - no node is cut off,
   - the `Root` has been read,
@@ -844,6 +845,7 @@ The decoder also guards the keys of `ObjectAssign` nodes:
 
 - A key is a `String` or a `WKSymbol`.
 - A symbol key is only applied for `Symbol.iterator`, `Symbol.asyncIterator`, `Symbol.isConcatSpreadable` and `Symbol.toStringTag`. Other symbol keys are ignored.
+- The value under `Symbol.iterator` is an `Iterator`, and the value under `Symbol.asyncIterator` is an `AsyncIterator`. Neither node is a value under any other key.
 - The keys `__proto__`, `constructor`, `prototype`, `__defineGetter__`, `__defineSetter__`, `__lookupGetter__` and `__lookupSetter__` are defined as own properties instead of assigned.
 
 ## Examples

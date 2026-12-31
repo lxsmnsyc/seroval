@@ -86,10 +86,23 @@ const FREE_WALK_STEPS = 65_536;
 // past a free amount. Equal strings share one node, so honest payloads repeat
 // some, such as many URLs with the same address.
 const REPEATED_PLUGIN_BYTES_PER_BYTE = 64;
-const FREE_REPEATED_PLUGIN_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MAX_REPEATED_PLUGIN_BYTES = 64 * 1024 * 1024;
 // The size from which each reference to a string or buffer counts, and not
 // only the first one in a plugin's payload.
 const MIN_REPEATED_INPUT_SIZE = 128;
+// Counts stop here, so that they never become Infinity or NaN.
+const MAX_PLUGIN_WORK = Number.MAX_SAFE_INTEGER;
+// What one entry costs when the count reads what a promise or a stream
+// delivered, as its readers do.
+const PLUGIN_ENTRY_BYTES = 16;
+// How many of the values that every reader of a promise or a stream came
+// through are kept.
+const MAX_PLUGIN_PASSED = 32;
+// How many groups of readers a promise or a stream keeps. Readers that came
+// through different promises and streams are told apart up to this number.
+const MAX_PLUGIN_GROUPS = 64;
+const NO_IDS: number[] = [];
+const NO_ITEMS: [number, number][] = [];
 
 // The join state of a container: how many child assignments are still
 // outstanding, and a resolver that fires once the count reaches zero.
@@ -197,8 +210,109 @@ interface Component {
   failure: { reason: unknown } | undefined;
 }
 
-// What one plugin payload holds, or what lies below a value that plugins got
-// more than once.
+// What lies below a container that a plugin got and that takes no more
+// children.
+interface PluginRecord {
+  // Bytes of the strings and buffers that the container leads to through
+  // values that never change, each counted as often as it leads there.
+  bytes: number;
+  // The children that are not such values, each with how often the
+  // container names it: what leads to a promise or a stream, to a plugin
+  // value that was not built, or back to a container that holds this one.
+  items: [number, number][] | undefined;
+}
+
+// Readers of a promise or a stream that plugins got, or the readers that
+// wait at a container with nothing to read below it.
+interface PluginReaders {
+  // How many readers came to it.
+  count: number;
+  // Values that every one of them came through. A reader does not read a
+  // value again that it is in, so what it gets here is counted without them.
+  passed: number[];
+  // For a promise or a stream: the promises and streams in `passed`, which
+  // tell its groups apart.
+  key: string;
+  // For a promise or a stream: what one of these readers reads from
+  // everything delivered so far. Dropped when `passed` gets shorter.
+  weight: PluginHistoryWeight | undefined;
+}
+
+interface PluginHistoryWeight {
+  bytes: number;
+  // Set when a reader comes to something there that can still change, so
+  // each reader has to go through it.
+  leads: boolean;
+}
+
+// What a count of `readPluginInputs` found.
+interface PluginRead {
+  // Something below the value can still take children.
+  partial: boolean;
+  // A reader finds bytes below the value, or may find some later.
+  sized: boolean;
+  // The bytes that one reader reads.
+  found: number;
+  // A reader comes to something that can still change.
+  leads: boolean;
+}
+
+// A container, a promise or a stream that the count of a plugin's inputs is
+// in.
+interface PluginFrame {
+  id: number;
+  // The children to go into, each with how often it is named.
+  todo: [number, number][];
+  index: number;
+  // The readers that are in it, and how often its holder names it.
+  times: number;
+  count: number;
+  // How often one reader of the count is in it.
+  ways: number;
+  // What its record takes.
+  bytes: number;
+  items: Map<number, number> | undefined;
+  // Set when a plugin already got it before this count.
+  again: boolean;
+  // Set when the count goes through all children of a container that takes
+  // no more, so what it finds is kept.
+  build: boolean;
+  // Set when a reader finds bytes below it, or may find some later.
+  sized: boolean;
+  // Set when something below it can still take children.
+  partial: boolean;
+  // For a promise or a stream that a plugin gets for the first time: what
+  // it delivered so far.
+  history: Map<number, number> | undefined;
+}
+
+function createPluginFrame(
+  id: number,
+  todo: [number, number][],
+  holder: PluginFrame | undefined,
+  count: number,
+  again: boolean,
+  build: boolean,
+): PluginFrame {
+  return {
+    id,
+    todo,
+    index: 0,
+    times: holder ? capPluginWork(holder.times * count) : 0,
+    count,
+    ways: holder ? capPluginWork(holder.ways * count) : 1,
+    bytes: 0,
+    items: undefined,
+    again,
+    build,
+    sized: false,
+    partial: false,
+    history: undefined,
+  };
+}
+
+// What one plugin's data holds by the count of `extendPluginReach`, or what
+// lies below a value that plugins got more than once.
 interface PluginReach {
   // Bytes of the strings and buffers below the value.
   bytes: number;
@@ -207,7 +321,7 @@ interface PluginReach {
   // Ids that are already counted, so a value that comes again, or that points
   // back at its stream, adds nothing.
   seen: Set<number>;
-  // Set for the payload of a plugin, which gets its values for the first time.
+  // Set for the data of a plugin, which gets its values for the first time.
   payload: boolean;
 }
 
@@ -253,6 +367,14 @@ export interface ReferenceMap {
   // nodes cannot make the waits walk one large subtree again and again.
   inputBytes: number;
   walkSteps: number;
+  // The same for the count of `extendPluginReach`, which has its own limits.
+  reachWalkSteps: number;
+  reachedPluginBytes: number;
+  reachInputs: Set<number>;
+  reachBuffers: Set<ArrayBufferLike>;
+  reachWeights: Map<number, PluginReach>;
+  // The plugin data that holds an open promise or stream, by its id.
+  reachWaiters: Map<number, Set<PluginReach>>;
   // Unicode property escapes that the RegExp nodes of every payload used.
   regexpEscapes: number;
   // Ids that an earlier plugin's payload reached, and the bytes of strings
@@ -262,21 +384,43 @@ export interface ReferenceMap {
   pluginInputs: Set<number>;
   // Buffers that a plugin got, on their own or through a view.
   pluginBuffers: Set<ArrayBufferLike>;
-  // Bytes of the large BigInt nodes. A bigint does not tell its own size.
+  // Bytes of the BigInt nodes. A bigint does not tell its own size.
   bigintSizes: Map<number, number>;
   repeatedPluginBytes: number;
-  // Strings and buffers below each container that an earlier plugin's
-  // payload reached, in bytes. A later plugin that reaches the container
-  // again is charged these bytes without walking it again.
-  pluginWeights: Map<number, PluginReach>;
+  // The steps of the counts that were paid for as such bytes.
+  paidWalkSteps: number;
+  // What lies below each container that a plugin got and that takes no more
+  // children. A reader that reaches the container again is counted from it.
+  pluginRecords: Map<number, PluginRecord>;
+  // The readers of each Promise or Stream that a plugin got while it could
+  // still deliver a value, so that the value is counted when it arrives.
+  // Readers that came by different ways are kept apart, in a few groups.
+  pluginListeners: Map<number, PluginReaders[]>;
+  // The readers that wait at a container with nothing to read below it.
+  pluginReaders: Map<number, PluginReaders>;
+  // For each Promise or Stream that a plugin got: the values it delivered
+  // that a reader has to go into, each with how often it was delivered.
+  pluginHistory: Map<number, Map<number, number>>;
+  // The values below which a reader finds bytes, or may find some later.
+  pluginSized: Set<number>;
+  // For a value that is not one of those: the containers that name it and
+  // the promises and streams that delivered it.
+  pluginParents: Map<number, Set<number>>;
+  // Containers that got a size below them while readers waited there.
+  pluginReleases: number[];
+  // Set once the input passed a work limit. The counts are then unfinished.
+  limited: boolean;
+  // For a plugin value that was not built when a reader came to it: how often
+  // plugins get it once it is built.
+  pluginLate: Map<number, number>;
   // Values that each Promise settled with and each Stream sent. They are not
   // in `children`, because waits do not go past a Promise or a Stream.
   delivered: Map<number, Set<number>>;
+  // For a stream: the values that it sent again, once for each time after
+  // the first. A reader of the stream gets each of them.
+  resent: Map<number, number[]>;
   // Promises that settled and streams that ended, which deliver no more.
   finished: Set<number>;
-  // What holds each Promise or Stream that can still deliver a value, so that
-  // the value is counted when it arrives.
-  pluginWaiters: Map<number, Set<PluginReach>>;
 }
 
 export function createReferenceMap(): ReferenceMap {
@@ -294,15 +438,30 @@ export function createReferenceMap(): ReferenceMap {
     forwardRefs: false,
     inputBytes: 0,
     walkSteps: 0,
+    reachWalkSteps: 0,
+    reachedPluginBytes: 0,
+    reachInputs: new Set(),
+    reachBuffers: new Set(),
+    reachWeights: new Map(),
+    reachWaiters: new Map(),
     regexpEscapes: 0,
     pluginInputs: new Set(),
     pluginBuffers: new Set(),
     bigintSizes: new Map(),
     repeatedPluginBytes: 0,
-    pluginWeights: new Map(),
+    paidWalkSteps: 0,
+    pluginRecords: new Map(),
+    pluginListeners: new Map(),
+    pluginReaders: new Map(),
+    pluginHistory: new Map(),
+    pluginSized: new Set(),
+    pluginParents: new Map(),
+    pluginReleases: [],
+    limited: false,
+    pluginLate: new Map(),
     delivered: new Map(),
+    resent: new Map(),
     finished: new Set(),
-    pluginWaiters: new Map(),
   };
 }
 
@@ -323,6 +482,12 @@ export interface DeserializerContextOptions {
    * count as 16. Defaults to 1,024.
    */
   maxSessionRegExpEscapes?: number;
+  /**
+   * Bytes of strings and buffers that plugins may get again, on top of 64
+   * for each byte received. Raise it for one plugin value that holds a large
+   * graph whose values link to each other. Defaults to 64 MiB.
+   */
+  maxRepeatedPluginBytes?: number;
   /**
    * Stops decoding when aborted. The root value, if it is not decoded yet, and
    * every unsettled promise and open stream are rejected with the reason.
@@ -345,6 +510,7 @@ export interface DeserializerContext {
   maxArrayBufferLength: number;
   maxArrayLength: number;
   maxSessionRegExpEscapes: number;
+  maxRepeatedPluginBytes: number;
   signal: AbortSignal | undefined;
   root: {
     resolver: PromiseConstructorResolver;
@@ -425,21 +591,30 @@ export function createDeserializerContext(
   const maxSessionRegExpEscapes =
     options.maxSessionRegExpEscapes ?? DEFAULT_MAX_SESSION_REGEXP_ESCAPES;
   assertLimitOption('maxSessionRegExpEscapes', maxSessionRegExpEscapes);
+  const maxRepeatedPluginBytes =
+    options.maxRepeatedPluginBytes ?? DEFAULT_MAX_REPEATED_PLUGIN_BYTES;
+  assertLimitOption('maxRepeatedPluginBytes', maxRepeatedPluginBytes);
   const ctx: DeserializerContext = {
     read: options.read,
     // The work limit stops the payload wherever it is reported. A count that
     // stopped half way leaves values that later nodes would hand over uncounted.
     onError(error) {
-      options.onError(error);
       if (error instanceof SerovalBinaryWorkLimitError) {
-        abortDeserialize(ctx, error);
+        // Several values can report the limit that stopped the payload.
+        if (!ctx.aborted) {
+          options.onError(error);
+          abortDeserialize(ctx, error);
+        }
+        return;
       }
+      options.onError(error);
     },
     refs: options.refs || createReferenceMap(),
     plugins: options.plugins,
     maxArrayBufferLength,
     maxArrayLength,
     maxSessionRegExpEscapes,
+    maxRepeatedPluginBytes,
     signal: options.signal,
     features: options.features ?? ALL_ENABLED ^ (options.disabledFeatures || 0),
     done: false,
@@ -1007,7 +1182,10 @@ function awaitSubtree(
 
 function chargeWalk(refs: ReferenceMap, steps: number): void {
   refs.walkSteps += steps;
-  if (refs.walkSteps > refs.inputBytes * WALK_STEPS_PER_BYTE + FREE_WALK_STEPS) {
+  if (refs.limited || refs.walkSteps > refs.inputBytes * WALK_STEPS_PER_BYTE + FREE_WALK_STEPS) {
+    // A count that stopped half way leaves the session's counts unfinished,
+    // so every later count of the same references stops too.
+    refs.limited = true;
     throw new SerovalBinaryWorkLimitError();
   }
 }
@@ -1053,23 +1231,683 @@ function getInputBuffer(ctx: DeserializerContext, id: number): ArrayBufferLike |
   return value instanceof ArrayBuffer ? value : undefined;
 }
 
+function capPluginWork(value: number): number {
+  return value < MAX_PLUGIN_WORK ? value : MAX_PLUGIN_WORK;
+}
+
 function addRepeatedPluginBytes(ctx: DeserializerContext, bytes: number): void {
   const refs = ctx.refs;
-  refs.repeatedPluginBytes += bytes;
+  refs.repeatedPluginBytes = capPluginWork(refs.repeatedPluginBytes + bytes);
   if (
+    refs.limited ||
     refs.repeatedPluginBytes >
-    refs.inputBytes * REPEATED_PLUGIN_BYTES_PER_BYTE + FREE_REPEATED_PLUGIN_BYTES
+      refs.inputBytes * REPEATED_PLUGIN_BYTES_PER_BYTE + ctx.maxRepeatedPluginBytes
   ) {
+    refs.limited = true;
     throw new SerovalBinaryWorkLimitError();
   }
 }
 
+function compareIds(a: number, b: number): number {
+  return a - b;
+}
+
+function canDeliver(ctx: DeserializerContext, id: number): boolean {
+  const type = ctx.refs.types.get(id);
+  return (
+    (type === SerovalBinaryType.Promise || type === SerovalBinaryType.Stream) &&
+    !ctx.refs.finished.has(id)
+  );
+}
+
+// Notes that `holder` names `id` `count` times more.
+function addPluginItem(holder: PluginFrame, id: number, count: number): void {
+  if (holder.items) {
+    holder.items.set(id, capPluginWork((holder.items.get(id) ?? 0) + count));
+  } else {
+    holder.items = new Map([[id, count]]);
+  }
+}
+
+// Notes that a reader of `parent` comes to `id`. While `id` has nothing to
+// read below it, the parent is kept to be told when that changes. Otherwise
+// the parent leads to bytes too, whatever the count saw on its way.
+function addPluginParent(refs: ReferenceMap, id: number, parent: number): void {
+  if (refs.pluginSized.has(id)) {
+    markPluginSized(refs, parent);
+    return;
+  }
+  const parents = refs.pluginParents.get(id);
+  if (parents) {
+    parents.add(parent);
+  } else {
+    refs.pluginParents.set(id, new Set([parent]));
+  }
+}
+
 /**
- * Counts another reference to a value that `reach` already holds. A payload can
- * name one long string many times, and a plugin that reads each entry parses
- * it as often. Short ones cost about as much as the entry itself.
+ * Notes that a reader of `id` finds bytes below it, or may find some later.
+ * The same then holds for everything that leads to `id`. The readers that
+ * wait at one of those values are listed, to be sent on by
+ * `releasePluginReaders`. A value is noted once, so all calls together follow
+ * each reference once.
  */
-function chargeRepeatedInput(ctx: DeserializerContext, reach: PluginReach, id: number): void {
+function markPluginSized(refs: ReferenceMap, id: number): void {
+  if (refs.pluginSized.has(id)) {
+    return;
+  }
+  refs.pluginSized.add(id);
+  const queue = [id];
+  for (let i = 0; i < queue.length; i++) {
+    const current = queue[i];
+    if (refs.pluginReaders.has(current)) {
+      refs.pluginReleases.push(current);
+    }
+    const parents = refs.pluginParents.get(current);
+    if (parents) {
+      refs.pluginParents.delete(current);
+      for (const parent of parents) {
+        if (!refs.pluginSized.has(parent)) {
+          refs.pluginSized.add(parent);
+          queue.push(parent);
+        }
+      }
+    }
+  }
+}
+
+// Tells whether `id` is a value that never changes and that holds no bytes,
+// such as a number or a list of numbers. A reader finds nothing to count in
+// it, now or later.
+function isPluginNothing(ctx: DeserializerContext, id: number): boolean {
+  const refs = ctx.refs;
+  const type = refs.types.get(id);
+  if (
+    type === undefined ||
+    type === SerovalBinaryType.Promise ||
+    type === SerovalBinaryType.Stream
+  ) {
+    return false;
+  }
+  if (type === SerovalBinaryType.Plugin) {
+    return refs.values.has(id) && getPluginInputSize(ctx, id) === 0;
+  }
+  if (refs.pendingResolvers.get(id)?.declared === false) {
+    return false;
+  }
+  if (refs.children.has(id)) {
+    const record = refs.pluginRecords.get(id);
+    return record !== undefined && !record.items && record.bytes === 0;
+  }
+  return getPluginInputSize(ctx, id) === 0;
+}
+
+// Counts a string, a buffer or another value that holds nothing, for `times`
+// readers. Returns its size.
+function chargePluginLeaf(
+  ctx: DeserializerContext,
+  again: boolean,
+  id: number,
+  times: number,
+): number {
+  const refs = ctx.refs;
+  const size = getPluginInputSize(ctx, id);
+  let less = 0;
+  if (!refs.pluginInputs.has(id)) {
+    refs.pluginInputs.add(id);
+    // A plugin gets the value for the first time, unless it is a new view of
+    // a buffer that a plugin already got.
+    const buffer = getInputBuffer(ctx, id);
+    if (!buffer || !refs.pluginBuffers.has(buffer)) {
+      less = 1;
+    }
+    if (buffer) {
+      refs.pluginBuffers.add(buffer);
+    }
+  } else if (size < MIN_REPEATED_INPUT_SIZE && !again) {
+    // A short value costs about as much as the entry that names it again,
+    // but only one reader pays for that entry, and only where the entry
+    // itself is new.
+    less = 1;
+  }
+  if (size > 0 && times > less) {
+    addRepeatedPluginBytes(ctx, capPluginWork(size * (times - less)));
+  }
+  return size;
+}
+
+/**
+ * Counts `root` and everything a plugin can read from it, for `times` readers
+ * that come to it at once. The count goes where a reader goes that copies
+ * what it is given: into a container each time something names it, and into
+ * what a promise or a stream delivered. A value that a plugin gets for the
+ * first time is free once. Every other time counts, whether a payload names a
+ * long string again or names a container again that holds it, and containers
+ * named again inside each other multiply.
+ *
+ * A reference back to a container that the reader is in closes a cycle. A
+ * reader that follows it never ends, so it is not followed and not counted.
+ * The readers of this count are in every value of `inside` as well.
+ *
+ * A reader that comes to a promise or a stream that can still deliver is
+ * noted there, with values it is in. What the promise or stream delivers
+ * later is counted for every reader noted, by a count that is inside the
+ * values that all of them came through. The readers which that count meets
+ * at other promises and streams are noted with those values only, which is
+ * never more than a reader really is in. So a value is left out only where
+ * no reader reads it, and the count is never below what the readers read.
+ *
+ * What lies below a container that takes no more children is kept:
+ *
+ * - The bytes it leads to through values that never change are counted from
+ *   the kept number, and only the children that lead elsewhere are gone
+ *   through again.
+ * - A child that one container names many times is gone through once, for
+ *   that many readers.
+ * - While nothing with a size lies below a kept container, its readers wait
+ *   there. They are sent on, by `releasePluginReaders`, once a promise or a
+ *   stream below it delivers something with a size. So values without a size
+ *   that lead to each other through many streams cost one step each.
+ *
+ * `paid` is set where only the readers of a promise or a stream do the work,
+ * which is then paid for as bytes read again.
+ */
+function readPluginInputs(
+  ctx: DeserializerContext,
+  root: number,
+  times: number,
+  inside: number[] | undefined,
+  paid: boolean,
+): PluginRead {
+  const refs = ctx.refs;
+  const total = createPluginFrame(root, NO_ITEMS, undefined, 1, false, false);
+  total.times = times;
+  const within = inside ? new Set(inside) : undefined;
+  const stack: PluginFrame[] = [];
+  const walking = new Set<number>();
+  // The promises and streams that the count is in.
+  let crossed = 0;
+  let found = 0;
+  let leads = false;
+
+  function chargeEntries(entries: number): void {
+    // What a promise or a stream delivered is read by its readers alone, so
+    // that work is paid for as bytes read again.
+    if (paid || crossed > 0) {
+      refs.paidWalkSteps += entries;
+      addRepeatedPluginBytes(ctx, capPluginWork(entries * PLUGIN_ENTRY_BYTES));
+    } else {
+      chargeWalk(refs, entries);
+    }
+  }
+
+  // Tells whether every reader of this count is in `id`.
+  function isPassed(id: number): boolean {
+    return walking.has(id) || within?.has(id) === true;
+  }
+
+  // Lists values that the readers of this count are in, the nearest first.
+  // Those are the ones that a delivered value names most.
+  function listPassed(): number[] {
+    const passed: number[] = [];
+    for (let i = stack.length - 1; i >= 0 && passed.length < MAX_PLUGIN_PASSED; i--) {
+      passed.push(stack[i].id);
+    }
+    if (inside) {
+      for (let i = 0; i < inside.length && passed.length < MAX_PLUGIN_PASSED; i++) {
+        passed.push(inside[i]);
+      }
+    }
+    return passed;
+  }
+
+  // Keeps only the values in `readers.passed` that the readers of this count
+  // are in too.
+  function narrowPassed(readers: PluginReaders): void {
+    const passed = readers.passed;
+    let kept = 0;
+    for (const value of passed) {
+      if (isPassed(value)) {
+        passed[kept] = value;
+        kept++;
+      }
+    }
+    if (kept < passed.length) {
+      passed.length = kept;
+      readers.weight = undefined;
+    }
+  }
+
+  // Notes `readers` more readers that wait at the container `id`.
+  function addReaders(id: number, readers: number): void {
+    leads = true;
+    if (readers === 0) {
+      return;
+    }
+    const known = refs.pluginReaders.get(id);
+    if (known) {
+      known.count = capPluginWork(known.count + readers);
+      chargeEntries(1 + (known.passed.length >> 2));
+      narrowPassed(known);
+      return;
+    }
+    const passed = listPassed();
+    chargeEntries(1 + (passed.length >> 2));
+    refs.pluginReaders.set(id, { count: readers, passed, key: '', weight: undefined });
+  }
+
+  // Names the promises and streams among `passed`.
+  function createGroupKey(passed: number[]): string {
+    const sources: number[] = [];
+    for (const value of passed) {
+      const type = refs.types.get(value);
+      if (type === SerovalBinaryType.Promise || type === SerovalBinaryType.Stream) {
+        sources.push(value);
+      }
+    }
+    return sources.sort(compareIds).join(',');
+  }
+
+  /**
+   * Notes `readers` more readers at the promise or stream `id`, and returns
+   * the group they are in.
+   *
+   * A delivered value is counted for each group, without the values that the
+   * whole group is in. Readers that came through the same promises and
+   * streams are one group, which keeps only the values that all of them are
+   * in. Readers that came through other ones are another group: a reader
+   * that came through a stream does not come to it again, and a group that
+   * forgot that would count such a reader each time round. Past a number of
+   * groups, the readers join the group they share most with. So a group
+   * never names a value that one of its readers is not in.
+   */
+  function joinListeners(id: number, readers: number): PluginReaders | undefined {
+    leads = true;
+    if (readers === 0) {
+      return undefined;
+    }
+    let groups = refs.pluginListeners.get(id);
+    if (!groups) {
+      groups = [];
+      refs.pluginListeners.set(id, groups);
+    }
+    const passed = listPassed();
+    const key = createGroupKey(passed);
+    chargeEntries(1 + ((passed.length + groups.length) >> 2));
+    for (const group of groups) {
+      if (group.key === key) {
+        group.count = capPluginWork(group.count + readers);
+        narrowPassed(group);
+        return group;
+      }
+    }
+    if (groups.length < MAX_PLUGIN_GROUPS) {
+      const group: PluginReaders = { count: readers, passed, key, weight: undefined };
+      groups.push(group);
+      return group;
+    }
+    let nearest = groups[0];
+    let shared = -1;
+    let lookups = 0;
+    for (const group of groups) {
+      let overlap = 0;
+      lookups += group.passed.length;
+      for (const value of group.passed) {
+        if (isPassed(value)) {
+          overlap++;
+        }
+      }
+      if (overlap > shared) {
+        nearest = group;
+        shared = overlap;
+      }
+    }
+    chargeEntries(lookups >> 2);
+    nearest.count = capPluginWork(nearest.count + readers);
+    narrowPassed(nearest);
+    nearest.key = createGroupKey(nearest.passed);
+    return nearest;
+  }
+
+  // What one reader of `group` reads from what `id` delivered so far.
+  function weighHistory(
+    id: number,
+    group: PluginReaders,
+    history: Map<number, number>,
+  ): PluginHistoryWeight {
+    const weight: PluginHistoryWeight = { bytes: 0, leads: false };
+    const cuts = [id];
+    for (const value of group.passed) {
+      cuts.push(value);
+    }
+    chargeEntries(history.size + 1);
+    for (const [value, count] of history) {
+      // A count for no reader: it only looks.
+      const read = readPluginInputs(ctx, value, 0, cuts, true);
+      weight.bytes = capPluginWork(weight.bytes + capPluginWork(read.found * count));
+      if (read.leads) {
+        weight.leads = true;
+        break;
+      }
+    }
+    group.weight = weight;
+    return weight;
+  }
+
+  // Tells whether `id` holds nothing that the count has to go into.
+  function isLeaf(id: number, type: SerovalBinaryType): boolean {
+    if (type === SerovalBinaryType.Plugin) {
+      // A plugin gets the value that a nested plugin built, not its payload.
+      return refs.values.has(id);
+    }
+    return (
+      type !== SerovalBinaryType.Promise &&
+      type !== SerovalBinaryType.Stream &&
+      !refs.children.has(id) &&
+      refs.pendingResolvers.get(id)?.declared !== false
+    );
+  }
+
+  // Starts on the children of `id`, which `holder` names `count` times. The
+  // strings and buffers among them are counted here. The others are listed
+  // with how often each one is named.
+  function enter(
+    holder: PluginFrame,
+    id: number,
+    count: number,
+    children: Iterable<number>,
+    size: number,
+    build: boolean,
+  ): PluginFrame {
+    chargeEntries(size + 1);
+    const again = refs.pluginInputs.has(id) || holder.again;
+    refs.pluginInputs.add(id);
+    const frame = createPluginFrame(id, NO_ITEMS, holder, count, again, build);
+    let todo: Map<number, number> | undefined;
+    for (const child of children) {
+      const type = refs.types.get(child);
+      if (type !== undefined && isLeaf(child, type)) {
+        const bytes = chargePluginLeaf(ctx, again, child, frame.times);
+        frame.bytes = capPluginWork(frame.bytes + bytes);
+        found = capPluginWork(found + capPluginWork(bytes * frame.ways));
+      } else if (todo) {
+        todo.set(child, (todo.get(child) ?? 0) + 1);
+      } else {
+        todo = new Map([[child, 1]]);
+      }
+    }
+    if (todo) {
+      frame.todo = Array.from(todo);
+    }
+    frame.sized = frame.bytes > 0;
+    walking.add(id);
+    stack.push(frame);
+    return frame;
+  }
+
+  // Counts the `count` references to `id` that `holder` holds.
+  function visit(holder: PluginFrame, id: number, count: number): void {
+    const readers = capPluginWork(holder.times * count);
+    const ways = capPluginWork(holder.ways * count);
+    if (isPassed(id)) {
+      // A reader that is in the value does not read it again. Another reader
+      // of the holder may not be in it.
+      addPluginItem(holder, id, count);
+      holder.sized ||= refs.pluginSized.has(id);
+      return;
+    }
+    const type = refs.types.get(id);
+    if (type === undefined) {
+      // An id that is not declared can be declared as anything later.
+      leads = true;
+      holder.partial = true;
+      holder.sized = true;
+      addPluginItem(holder, id, count);
+      return;
+    }
+    if (isLeaf(id, type)) {
+      // Only what a kept list still names: the others are counted by `enter`.
+      const bytes = chargePluginLeaf(ctx, holder.again, id, readers);
+      holder.bytes = capPluginWork(holder.bytes + capPluginWork(bytes * count));
+      found = capPluginWork(found + capPluginWork(bytes * ways));
+      holder.sized ||= bytes > 0;
+      return;
+    }
+    if (type === SerovalBinaryType.Plugin) {
+      // The value is not built yet: the plugin whose data this is, or one
+      // named after it. It counts once it is built.
+      refs.pluginLate.set(id, capPluginWork((refs.pluginLate.get(id) ?? 0) + readers));
+      leads = true;
+      holder.sized = true;
+      addPluginItem(holder, id, count);
+      return;
+    }
+    const below = refs.children.get(id);
+    if (type === SerovalBinaryType.Promise || type === SerovalBinaryType.Stream) {
+      addPluginItem(holder, id, count);
+      const group = canDeliver(ctx, id) ? joinListeners(id, readers) : undefined;
+      // What it delivered so far is read like the children of a container.
+      // More can come, so nothing is kept for it.
+      const history = refs.pluginHistory.get(id);
+      if (history) {
+        holder.sized ||= refs.pluginSized.has(id);
+        if (group) {
+          // While what it delivered leads nowhere else, each reader of the
+          // group reads the same, so it is not gone through again for every
+          // value that holds the promise or stream.
+          const weight = group.weight ?? weighHistory(id, group, history);
+          if (!weight.leads) {
+            // Weighing can find the first bytes below it.
+            holder.sized ||= refs.pluginSized.has(id) || weight.bytes > 0;
+            chargeEntries(1);
+            addRepeatedPluginBytes(ctx, capPluginWork(weight.bytes * readers));
+            found = capPluginWork(found + capPluginWork(weight.bytes * ways));
+            return;
+          }
+        }
+        chargeEntries(history.size + 1);
+        const frame = createPluginFrame(id, Array.from(history), holder, count, true, false);
+        frame.sized = refs.pluginSized.has(id);
+        walking.add(id);
+        crossed++;
+        stack.push(frame);
+        return;
+      }
+      // No plugin got it before, so what it delivered was not counted.
+      const delivered = refs.delivered.get(id);
+      const resent = refs.resent.get(id);
+      const values: number[] = [];
+      chargeEntries(
+        (below ? below.length : 0) +
+          (delivered ? delivered.size : 0) +
+          (resent ? resent.length : 0),
+      );
+      if (below) {
+        for (const child of below) {
+          values.push(child);
+        }
+      }
+      if (delivered) {
+        for (const value of delivered) {
+          values.push(value);
+        }
+      }
+      if (resent) {
+        for (const value of resent) {
+          values.push(value);
+        }
+      }
+      const kept = new Map<number, number>();
+      for (const value of values) {
+        kept.set(value, (kept.get(value) ?? 0) + 1);
+      }
+      refs.pluginHistory.set(id, kept);
+      enter(holder, id, count, values, values.length, false).history = kept;
+      crossed++;
+      return;
+    }
+    // A container that is declared but not closed still takes assignments.
+    const open = refs.pendingResolvers.get(id)?.declared === false;
+    const record = open ? undefined : refs.pluginRecords.get(id);
+    if (!record) {
+      if (open) {
+        leads = true;
+        holder.partial = true;
+        holder.sized = true;
+        addPluginItem(holder, id, count);
+      }
+      const children = below ?? NO_IDS;
+      enter(holder, id, count, children, children.length, !open);
+      return;
+    }
+    chargeEntries(1);
+    if (record.bytes > 0) {
+      // A light container costs about as much as the entry that names it
+      // again, but only one reader pays for each such entry.
+      const again =
+        record.bytes < MIN_REPEATED_INPUT_SIZE && !holder.again ? readers - count : readers;
+      if (again > 0) {
+        addRepeatedPluginBytes(ctx, capPluginWork(record.bytes * again));
+      }
+      found = capPluginWork(found + capPluginWork(record.bytes * ways));
+      holder.sized = true;
+    }
+    if (!record.items) {
+      holder.bytes = capPluginWork(holder.bytes + capPluginWork(record.bytes * count));
+      return;
+    }
+    addPluginItem(holder, id, count);
+    if (!refs.pluginSized.has(id)) {
+      // Nothing to read below it so far. The readers wait here.
+      addReaders(id, readers);
+      return;
+    }
+    holder.sized = true;
+    chargeEntries(record.items.length);
+    const frame = createPluginFrame(id, record.items, holder, count, true, false);
+    frame.sized = true;
+    walking.add(id);
+    stack.push(frame);
+  }
+
+  visit(total, root, 1);
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1];
+    if (frame.index < frame.todo.length) {
+      const [child, count] = frame.todo[frame.index];
+      frame.index++;
+      visit(frame, child, count);
+      continue;
+    }
+    stack.pop();
+    walking.delete(frame.id);
+    const holder = stack.length > 0 ? stack[stack.length - 1] : total;
+    holder.partial ||= frame.partial;
+    holder.sized ||= frame.sized;
+    if (frame.build) {
+      refs.pluginRecords.set(frame.id, {
+        bytes: frame.bytes,
+        items: frame.items ? Array.from(frame.items) : undefined,
+      });
+      if (!frame.items) {
+        // It never changes, so its bytes are part of what the holder keeps.
+        holder.bytes = capPluginWork(holder.bytes + capPluginWork(frame.bytes * frame.count));
+        continue;
+      }
+      addPluginItem(holder, frame.id, frame.count);
+    }
+    if (frame.items) {
+      chargeEntries(frame.items.size);
+      for (const item of frame.items.keys()) {
+        addPluginParent(refs, item, frame.id);
+      }
+    }
+    if (refs.pluginHistory.has(frame.id)) {
+      crossed--;
+    }
+    if (frame.history) {
+      // What holds nothing to count is not gone through by the next reader.
+      for (const value of frame.history.keys()) {
+        if (isPluginNothing(ctx, value)) {
+          frame.history.delete(value);
+        }
+      }
+    }
+    if (frame.sized) {
+      markPluginSized(refs, frame.id);
+    }
+  }
+  return { partial: total.partial, sized: total.sized, found, leads };
+}
+
+/**
+ * Sends on the readers that waited at a container with nothing to read below
+ * it, now that there is something. They go through it as they would have
+ * when they came to it, and read what was delivered since.
+ */
+function releasePluginReaders(ctx: DeserializerContext): void {
+  const refs = ctx.refs;
+  for (let id = refs.pluginReleases.pop(); id !== undefined; id = refs.pluginReleases.pop()) {
+    const readers = refs.pluginReaders.get(id);
+    if (readers) {
+      refs.pluginReaders.delete(id);
+      readPluginInputs(ctx, id, readers.count, readers.passed, true);
+    }
+  }
+}
+
+// Counts the value of a plugin for the plugin data that named it before it
+// was built. The first time a plugin gets it is free.
+function chargeLatePlugin(ctx: DeserializerContext, id: number): void {
+  const refs = ctx.refs;
+  const times = refs.pluginLate.get(id);
+  if (times === undefined) {
+    return;
+  }
+  refs.pluginLate.delete(id);
+  const size = getPluginInputSize(ctx, id);
+  if (size > 0 && times > 1) {
+    addRepeatedPluginBytes(ctx, capPluginWork(size * (times - 1)));
+  }
+}
+
+/*
+ * A second count, kept as it was before containers named again were counted.
+ * It takes each plugin's data as the set of values it reaches, cycles
+ * included, and counts a value again when another plugin gets it or when its
+ * data names a long string or buffer again. The count above leaves out what
+ * a value reaches only through a reference back to a container that holds
+ * it. This one does not, so between them nothing that either counts is
+ * missed. Each has its own limits of the same size.
+ */
+
+function chargeReachWalk(refs: ReferenceMap, steps: number): void {
+  refs.reachWalkSteps += steps;
+  if (
+    refs.limited ||
+    refs.reachWalkSteps > refs.inputBytes * WALK_STEPS_PER_BYTE + FREE_WALK_STEPS
+  ) {
+    refs.limited = true;
+    throw new SerovalBinaryWorkLimitError();
+  }
+}
+
+function addReachedPluginBytes(ctx: DeserializerContext, bytes: number): void {
+  const refs = ctx.refs;
+  refs.reachedPluginBytes = capPluginWork(refs.reachedPluginBytes + bytes);
+  if (
+    refs.limited ||
+    refs.reachedPluginBytes >
+      refs.inputBytes * REPEATED_PLUGIN_BYTES_PER_BYTE + ctx.maxRepeatedPluginBytes
+  ) {
+    refs.limited = true;
+    throw new SerovalBinaryWorkLimitError();
+  }
+}
+
+// Counts another reference to a value that `reach` already holds. Short ones
+// cost about as much as the entry itself.
+function chargeReachRepeat(ctx: DeserializerContext, reach: PluginReach, id: number): void {
   let input: number | undefined = id;
   switch (ctx.refs.types.get(id)) {
     case SerovalBinaryType.Boxed:
@@ -1086,7 +1924,7 @@ function chargeRepeatedInput(ctx: DeserializerContext, reach: PluginReach, id: n
   if (size >= MIN_REPEATED_INPUT_SIZE) {
     reach.bytes += size;
     if (reach.payload) {
-      addRepeatedPluginBytes(ctx, size);
+      addReachedPluginBytes(ctx, size);
     }
   }
 }
@@ -1101,62 +1939,58 @@ function extendPluginReach(ctx: DeserializerContext, reach: PluginReach, queue: 
   }
   for (let i = 0; i < queue.length; i++) {
     const current = queue[i];
-    if (payload && refs.pluginInputs.has(current)) {
+    if (payload && refs.reachInputs.has(current)) {
       // An earlier plugin got the value. It is charged by its weight and not
       // walked again, so many plugin values may share one large value.
-      const weight = getPluginWeight(ctx, current);
+      const weight = getPluginReach(ctx, current);
       weight.repeats++;
-      addRepeatedPluginBytes(ctx, weight.bytes);
+      addReachedPluginBytes(ctx, weight.bytes);
       continue;
     }
     const size = getPluginInputSize(ctx, current);
     reach.bytes += size;
     const type = refs.types.get(current);
     if (payload) {
-      refs.pluginInputs.add(current);
+      refs.reachInputs.add(current);
       // A new view of a buffer that a plugin already got repeats its bytes.
       const buffer = getInputBuffer(ctx, current);
       if (buffer) {
-        if (refs.pluginBuffers.has(buffer)) {
-          addRepeatedPluginBytes(ctx, size);
+        if (refs.reachBuffers.has(buffer)) {
+          addReachedPluginBytes(ctx, size);
         }
-        refs.pluginBuffers.add(buffer);
+        refs.reachBuffers.add(buffer);
       }
     }
-    // A plugin gets the value a nested plugin built, not that plugin's
-    // payload, so the walk stops there. Its built value counts above.
+    // A plugin gets the value a nested plugin built, not that plugin's data.
     if (type === SerovalBinaryType.Plugin) {
       continue;
     }
-    if (
-      (type === SerovalBinaryType.Promise || type === SerovalBinaryType.Stream) &&
-      !refs.finished.has(current)
-    ) {
-      const waiters = refs.pluginWaiters.get(current);
+    if (canDeliver(ctx, current)) {
+      const waiters = refs.reachWaiters.get(current);
       if (waiters) {
         waiters.add(reach);
       } else {
-        refs.pluginWaiters.set(current, new Set([reach]));
+        refs.reachWaiters.set(current, new Set([reach]));
       }
     }
     const children = refs.children.get(current);
     if (children) {
-      chargeWalk(refs, children.length + 1);
+      chargeReachWalk(refs, children.length + 1);
       for (const child of children) {
-        if (!seen.has(child)) {
+        if (seen.has(child)) {
+          chargeReachRepeat(ctx, reach, child);
+        } else {
           seen.add(child);
           queue.push(child);
-          continue;
         }
-        chargeRepeatedInput(ctx, reach, child);
       }
     }
     const delivered = refs.delivered.get(current);
     if (delivered) {
-      chargeWalk(refs, delivered.size + 1);
+      chargeReachWalk(refs, delivered.size + 1);
       for (const value of delivered) {
         if (seen.has(value)) {
-          chargeRepeatedInput(ctx, reach, value);
+          chargeReachRepeat(ctx, reach, value);
         } else {
           seen.add(value);
           queue.push(value);
@@ -1166,25 +2000,24 @@ function extendPluginReach(ctx: DeserializerContext, reach: PluginReach, queue: 
   }
 }
 
-// The bytes of the strings and buffers below a value. A plugin's payload is
-// closed, so the value is walked once. Only what its promises and streams
-// deliver later is added, by `trackDelivery`.
-function getPluginWeight(ctx: DeserializerContext, id: number): PluginReach {
+// The bytes of the strings and buffers that a value reaches. Only what its
+// promises and streams deliver later is added, by `trackDelivery`.
+function getPluginReach(ctx: DeserializerContext, id: number): PluginReach {
   const refs = ctx.refs;
-  const cached = refs.pluginWeights.get(id);
+  const cached = refs.reachWeights.get(id);
   if (cached) {
     return cached;
   }
   const weight: PluginReach = { bytes: 0, repeats: 0, seen: new Set(), payload: false };
   extendPluginReach(ctx, weight, [id]);
-  // A container that holds the value of a plugin still being built can name an
-  // id that is declared later, so its weight is not known yet.
+  // A value can name an id that is declared later, so its weight is not
+  // known yet.
   for (const current of weight.seen) {
     if (!refs.types.has(current)) {
       return weight;
     }
   }
-  refs.pluginWeights.set(id, weight);
+  refs.reachWeights.set(id, weight);
   return weight;
 }
 
@@ -1194,13 +2027,22 @@ function getPluginWeight(ctx: DeserializerContext, id: number): PluginReach {
  * parse one long string thousands of times.
  */
 function chargePluginInputs(ctx: DeserializerContext, options: number): void {
+  const refs = ctx.refs;
+  // Nothing is handed over once the references passed a limit.
+  chargeWalk(refs, 0);
+  if (readPluginInputs(ctx, options, 1, undefined, false).partial) {
+    // The data can still change after the plugin got it, which no count
+    // covers. Output of the serializer is complete before its Plugin node.
+    throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.Plugin);
+  }
+  releasePluginReaders(ctx);
   extendPluginReach(ctx, { bytes: 0, repeats: 0, seen: new Set(), payload: true }, [options]);
 }
 
 /**
- * Records the value a Promise settles with or a Stream sends, right before it
- * is handed over. A plugin that already got the Promise or Stream gets the
- * value too, so it counts like the rest of that plugin's payload.
+ * Counts a value that a promise settled with or a stream sent after a plugin
+ * got that promise or stream. The plugin gets the value too, once for each
+ * reader that came from a plugin's data to the promise or stream.
  */
 function trackDelivery(
   ctx: DeserializerContext,
@@ -1209,7 +2051,10 @@ function trackDelivery(
   final: boolean,
 ): void {
   const refs = ctx.refs;
-  // A stream that sends one value many times hands over the same value.
+  // Nothing is handed over once the references passed a limit.
+  chargeWalk(refs, 0);
+  // A stream can send one value many times. The released count takes it
+  // once. This count takes it each time, as a reader of the stream does.
   let known = false;
   const delivered = refs.delivered.get(source);
   if (delivered) {
@@ -1218,23 +2063,73 @@ function trackDelivery(
   } else {
     refs.delivered.set(source, new Set([value]));
   }
-  const waiters = refs.pluginWaiters.get(source);
+  if (known) {
+    const again = refs.resent.get(source);
+    if (again) {
+      again.push(value);
+    } else {
+      refs.resent.set(source, [value]);
+    }
+  }
+  const waiters = refs.reachWaiters.get(source);
   if (final) {
     refs.finished.add(source);
-    refs.pluginWaiters.delete(source);
+    refs.reachWaiters.delete(source);
   }
   if (waiters && !known) {
-    chargeWalk(refs, waiters.size);
+    chargeReachWalk(refs, waiters.size);
     for (const reach of waiters) {
       const before = reach.bytes;
       if (reach.seen.has(value)) {
-        chargeRepeatedInput(ctx, reach, value);
+        chargeReachRepeat(ctx, reach, value);
       } else {
         extendPluginReach(ctx, reach, [value]);
       }
-      addRepeatedPluginBytes(ctx, (reach.bytes - before) * reach.repeats);
+      addReachedPluginBytes(ctx, (reach.bytes - before) * reach.repeats);
     }
   }
+  // Until a plugin gets the source, nothing reads the value. The reader
+  // that comes first goes through everything delivered up to then.
+  const history = refs.pluginHistory.get(source);
+  if (!history) {
+    return;
+  }
+  // The value is part of what the source delivered before anything is
+  // counted for it. A count below can come back to the source by a way that
+  // does not pass it, and it has to find the value there.
+  history.set(value, (history.get(value) ?? 0) + 1);
+  // Each group of readers is in the source and in what all of the group
+  // came through. With no reader yet, one count still learns what lies
+  // below the value.
+  const groups = refs.pluginListeners.get(source);
+  let sized = false;
+  if (!groups || groups.length === 0) {
+    sized = readPluginInputs(ctx, value, 0, [source], true).sized;
+  } else {
+    for (const group of groups) {
+      const inside = [source];
+      for (const passed of group.passed) {
+        inside.push(passed);
+      }
+      const read = readPluginInputs(ctx, value, group.count, inside, true);
+      sized ||= read.sized;
+      if (group.weight) {
+        // The count was in the same values as the kept number is for.
+        group.weight.bytes = capPluginWork(group.weight.bytes + read.found);
+        group.weight.leads ||= read.leads;
+      }
+    }
+  }
+  if (isPluginNothing(ctx, value)) {
+    // What holds nothing to count is not gone through by the next reader.
+    history.delete(value);
+  } else {
+    addPluginParent(refs, value, source);
+  }
+  if (sized) {
+    markPluginSized(refs, source);
+  }
+  releasePluginReaders(ctx);
 }
 
 function holdsRef(item: QueuedAssignment, id: number): boolean {
@@ -1531,7 +2426,7 @@ function deserializeBigint(ctx: DeserializerContext) {
   const length = deserializeUint(ctx);
   const size = length & BIGINT_LENGTH_MASK;
   const value = decodeBigintValue(readBytes(ctx, size));
-  if (size >= MIN_REPEATED_INPUT_SIZE) {
+  if (size > 0) {
     ctx.refs.bigintSizes.set(id, size);
   }
   upsert(ctx, id, (length & BIGINT_NEGATIVE_FLAG) === 0 ? value : -value);
@@ -1730,10 +2625,16 @@ function deserializeObjectAssign(ctx: DeserializerContext) {
   // only sends one as the `Symbol.iterator` or `Symbol.asyncIterator` of its
   // object. Under any other key, such as `then`, the function would turn the
   // object into a thenable that never settles, or into a hostile `toJSON`.
+  //
+  // And the serializer sends nothing else under those two symbols. A loop
+  // over the object calls what is there, so any other node is forged input
+  // too: a Reference node would have the loop call a function that the
+  // application registered for something else.
   const valueType = ctx.refs.types.get(value);
+  const name = getRefSync(ctx, key);
   if (
-    (valueType === SerovalBinaryType.Iterator && getRefSync(ctx, key) !== SYM_ITERATOR) ||
-    (valueType === SerovalBinaryType.AsyncIterator && getRefSync(ctx, key) !== SYM_ASYNC_ITERATOR)
+    (valueType === SerovalBinaryType.Iterator) !== (name === SYM_ITERATOR) ||
+    (valueType === SerovalBinaryType.AsyncIterator) !== (name === SYM_ASYNC_ITERATOR)
   ) {
     throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.ObjectAssign);
   }
@@ -1742,7 +2643,6 @@ function deserializeObjectAssign(ctx: DeserializerContext) {
   if (ctx.refs.types.get(object) === SerovalBinaryType.Array) {
     // An array only gets the keys that are not indices. An index would fill a
     // slot without the hole accounting, and `length` would resize the array.
-    const name = getRefSync(ctx, key);
     if (typeof name !== 'string' || name === 'length' || isArrayIndexKey(name)) {
       throw new SerovalMalformedBinaryTypeError(SerovalBinaryType.ObjectAssign);
     }
@@ -2410,6 +3310,7 @@ async function buildPluginValue(
         // settled promise also stays in `deferred` for a consumer parsed
         // after this point.
         ctx.refs.values.set(id, value);
+        chargeLatePlugin(ctx, id);
         return value;
       }
     }
@@ -2484,8 +3385,14 @@ function deserializePlugin(ctx: DeserializerContext) {
   const task = deserializePluginInner(ctx, id, tag, options);
   ctx.refs.deferred.set(id, task);
   // Whoever consumes this value (an assignment, the root, a Promise) reports a
-  // failure; this only keeps an unconsumed rejection from going unhandled.
-  task.catch(ignoreRejection);
+  // failure; this keeps an unconsumed rejection from going unhandled. The
+  // work limit is reported even when nothing consumes the value, because it
+  // stops the payload.
+  task.catch((error) => {
+    if (error instanceof SerovalBinaryWorkLimitError) {
+      ctx.onError(error);
+    }
+  });
 }
 
 async function deserializeRootInner(ctx: DeserializerContext, ref: number) {
