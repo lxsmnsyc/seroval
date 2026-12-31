@@ -368,9 +368,14 @@ function validatePropertyValue(key: symbol, value: SerovalNode): void {
   // An iterator factory instance decodes to a function. The parser writes it
   // only under its own well-known symbol, so any other key is forged input.
   // Under a key such as `then` it would make the object a thenable.
+  //
+  // And the parser writes nothing else under those two symbols. A loop over
+  // the object calls what is there, so any other node is forged input too: a
+  // reference node would have the loop call a function that the application
+  // registered for something else.
   if (
-    (value.t === SerovalNodeType.IteratorFactoryInstance && key !== SYM_ITERATOR) ||
-    (value.t === SerovalNodeType.AsyncIteratorFactoryInstance && key !== SYM_ASYNC_ITERATOR)
+    (value.t === SerovalNodeType.IteratorFactoryInstance) !== (key === SYM_ITERATOR) ||
+    (value.t === SerovalNodeType.AsyncIteratorFactoryInstance) !== (key === SYM_ASYNC_ITERATOR)
   ) {
     throw new SerovalMalformedNodeError(value);
   }
