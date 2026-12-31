@@ -1,5 +1,11 @@
 # seroval
 
+## 1.8.11
+
+### Patch Changes
+
+- 435a83c: `fromJSON` and `fromCrossJSON` now reject an object that holds anything other than the serializer's own iterator node under `Symbol.iterator` or `Symbol.asyncIterator`, with a `SerovalMalformedNodeError`.
+
 ## 1.8.10
 
 ### Patch Changes
