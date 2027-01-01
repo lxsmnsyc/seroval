@@ -1204,11 +1204,35 @@ function getPluginInputSize(ctx: DeserializerContext, id: number): number {
       return ctx.refs.bigintSizes.get(id) ?? 0;
     case SerovalBinaryType.Plugin:
       // A nested plugin hands on the value it built, which may be a string or
-      // a buffer it got from its own payload.
+      // a buffer it got from its own payload. What another value holds is
+      // counted through that payload, see `isPluginValueLeaf`.
       return value instanceof Error ? getByteSize(value.message) : getByteSize(value);
     default:
       // The strings and buffers of any other node are nodes of their own.
       return 0;
+  }
+}
+
+/**
+ * Tells whether the count stops at the value that the plugin `id` built. A
+ * string or a buffer has its own size, and a number or another value that
+ * holds nothing has none. Any other value can hold what the plugin was given,
+ * in a field, in a list or as it is. A reader of such a value is counted as a
+ * reader of the plugin's data. A plugin that puts its data into its value
+ * more than once multiplies it by itself, which is not counted.
+ */
+function isPluginValueLeaf(refs: ReferenceMap, id: number): boolean {
+  const value = refs.values.get(id);
+  switch (typeof value) {
+    case 'object':
+      return value === null || value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+    case 'function':
+    case 'bigint':
+    case 'symbol':
+      // A bigint or the description of a symbol can be made of the data.
+      return false;
+    default:
+      return true;
   }
 }
 
@@ -1330,7 +1354,13 @@ function isPluginNothing(ctx: DeserializerContext, id: number): boolean {
     return false;
   }
   if (type === SerovalBinaryType.Plugin) {
-    return refs.values.has(id) && getPluginInputSize(ctx, id) === 0;
+    if (!refs.values.has(id)) {
+      return false;
+    }
+    if (isPluginValueLeaf(refs, id)) {
+      return getPluginInputSize(ctx, id) === 0;
+    }
+    // Otherwise it holds what its data holds, as a container does.
   }
   if (refs.pendingResolvers.get(id)?.declared === false) {
     return false;
@@ -1597,8 +1627,9 @@ function readPluginInputs(
   // Tells whether `id` holds nothing that the count has to go into.
   function isLeaf(id: number, type: SerovalBinaryType): boolean {
     if (type === SerovalBinaryType.Plugin) {
-      // A plugin gets the value that a nested plugin built, not its payload.
-      return refs.values.has(id);
+      // A plugin gets the value that a nested plugin built. The count goes on
+      // into that plugin's data when the value can hold it.
+      return refs.values.has(id) && isPluginValueLeaf(refs, id);
     }
     return (
       type !== SerovalBinaryType.Promise &&
@@ -1621,8 +1652,15 @@ function readPluginInputs(
   ): PluginFrame {
     chargeEntries(size + 1);
     const again = refs.pluginInputs.has(id) || holder.again;
-    refs.pluginInputs.add(id);
     const frame = createPluginFrame(id, NO_ITEMS, holder, count, again, build);
+    if (refs.types.get(id) === SerovalBinaryType.Plugin) {
+      // The value of a plugin, read as the data it was built from. The message
+      // of an error is text of its own.
+      const bytes = chargePluginLeaf(ctx, holder.again, id, frame.times);
+      frame.bytes = bytes;
+      found = capPluginWork(found + capPluginWork(bytes * frame.ways));
+    }
+    refs.pluginInputs.add(id);
     let todo: Map<number, number> | undefined;
     for (const child of children) {
       const type = refs.types.get(child);
@@ -1673,7 +1711,7 @@ function readPluginInputs(
       holder.sized ||= bytes > 0;
       return;
     }
-    if (type === SerovalBinaryType.Plugin) {
+    if (type === SerovalBinaryType.Plugin && !refs.values.has(id)) {
       // The value is not built yet: the plugin whose data this is, or one
       // named after it. It counts once it is built.
       refs.pluginLate.set(id, capPluginWork((refs.pluginLate.get(id) ?? 0) + readers));
@@ -1865,6 +1903,12 @@ function chargeLatePlugin(ctx: DeserializerContext, id: number): void {
     return;
   }
   refs.pluginLate.delete(id);
+  if (!isPluginValueLeaf(refs, id)) {
+    // The value can hold the plugin's data, which those readers then read.
+    readPluginInputs(ctx, id, times, undefined, true);
+    releasePluginReaders(ctx);
+    return;
+  }
   const size = getPluginInputSize(ctx, id);
   if (size > 0 && times > 1) {
     addRepeatedPluginBytes(ctx, capPluginWork(size * (times - 1)));
@@ -1962,6 +2006,9 @@ function extendPluginReach(ctx: DeserializerContext, reach: PluginReach, queue: 
       }
     }
     // A plugin gets the value a nested plugin built, not that plugin's data.
+    // What such a value holds of its data is counted by `readPluginInputs`
+    // alone: here a chain of plugin values would be walked once for each of
+    // them.
     if (type === SerovalBinaryType.Plugin) {
       continue;
     }

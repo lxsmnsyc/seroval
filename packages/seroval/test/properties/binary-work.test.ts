@@ -365,8 +365,11 @@ describe('binary decoder work grows with the input', () => {
         }
         const bytes = await encode(value, { plugins: [LinkPlugin], depthLimit: depth * 4 });
         const errors: unknown[] = [];
+        // Each value can hold every value below it, which counts as bytes
+        // that a plugin gets again. A sender of such a chain is trusted here.
         const result = await decode<Link>([bytes], {
           plugins: [LinkPlugin],
+          maxRepeatedPluginBytes: 2 ** 32,
           onError(error) {
             errors.push(error);
           },

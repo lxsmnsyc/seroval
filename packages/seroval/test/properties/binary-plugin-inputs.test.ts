@@ -201,6 +201,15 @@ const LARGE_VALUES: Record<string, (w: Writer) => () => number> = {
   },
 };
 
+type Nested = 'no' | 'pass' | 'list' | 'field';
+
+const NESTED_TAGS: Record<Nested, string> = {
+  no: 'test/pass',
+  pass: 'test/pass',
+  list: 'test/list',
+  field: 'test/field',
+};
+
 type Delivery = 'plain' | 'promise' | 'rejection' | 'chain' | 'stream' | 'iterable';
 
 interface Sharing {
@@ -213,8 +222,9 @@ interface Sharing {
   // The promise settles or the stream sends before any plugin has it, once a
   // few do, or once all do.
   timing: 'early' | 'middle' | 'late';
-  // The plugins get what another plugin built.
-  nested: boolean;
+  // The plugins get what another plugin built: its data as it is, in a list
+  // or in a field.
+  nested: Nested;
 }
 
 const COUNT = 400;
@@ -224,7 +234,7 @@ const MIDDLE = 3;
 function buildPayload(options: Sharing): { chunks: Uint8Array[]; length: number } {
   const w = new Writer();
   const readerTag = w.string('test/reader');
-  const passTag = w.string('test/pass');
+  const passTag = w.string(NESTED_TAGS[options.nested]);
   const key = w.string('value');
   const asyncIteratorKey = w.id();
   w.node(WK_SYMBOL, asyncIteratorKey).byte(ASYNC_ITERATOR_TAG);
@@ -242,7 +252,7 @@ function buildPayload(options: Sharing): { chunks: Uint8Array[]; length: number 
   }
 
   function wrapPass(value: number): number {
-    if (!options.nested) {
+    if (options.nested === 'no') {
       return value;
     }
     const id = w.id();
@@ -358,6 +368,26 @@ const PassPlugin = createPlugin<object, never, unknown>({
   serialize: () => '',
   deserialize: () => undefined as never,
   binary: { serialize: () => undefined, deserialize: (data) => data as object },
+});
+
+// Hands on its data in a list, as a plugin that keeps what it was given does.
+const ListPlugin = createPlugin<object, never, unknown>({
+  tag: 'test/list',
+  test: () => false,
+  parse: {},
+  serialize: () => '',
+  deserialize: () => undefined as never,
+  binary: { serialize: () => undefined, deserialize: (data) => [data] },
+});
+
+// Hands on its data in a field.
+const FieldPlugin = createPlugin<object, never, unknown>({
+  tag: 'test/field',
+  test: () => false,
+  parse: {},
+  serialize: () => '',
+  deserialize: () => undefined as never,
+  binary: { serialize: () => undefined, deserialize: (data) => ({ value: data }) },
 });
 
 // Hands on the last item of its data, as a plugin that keeps one field does.
@@ -483,7 +513,7 @@ async function measureReceived(
     },
   });
   const session = binary.createDeserializer({
-    plugins: [ReaderPlugin, PassPlugin],
+    plugins: [ReaderPlugin, PassPlugin, ListPlugin, FieldPlugin],
     onError() {},
   });
   function acceptLimit(error: unknown): void {
@@ -519,13 +549,8 @@ const sharingArbitrary: fc.Arbitrary<Sharing> = fc.record({
   sharedSource: fc.boolean(),
   sharedPayload: fc.boolean(),
   timing: fc.constantFrom('early', 'middle', 'late'),
-  // What a plugin builds is opaque, except for strings, buffers and errors.
-  nested: fc.boolean(),
+  nested: fc.constantFrom<Nested>('no', 'pass', 'list', 'field'),
 });
-
-function isMeasured({ kind, nested }: Sharing): boolean {
-  return !nested || (kind !== 'key' && kind !== 'boxed' && kind !== 'bigint');
-}
 
 class Outer {
   constructor(public inner: unknown) {}
@@ -738,7 +763,9 @@ interface TreeNode {
 type GraphRef =
   | { kind: 'string'; index: number }
   | { kind: 'stream'; index: number }
-  | { kind: 'list'; index: number };
+  | { kind: 'list'; index: number }
+  // The value of a plugin that hands on its data in a list.
+  | { kind: 'wrap'; index: number };
 
 type GraphStep =
   | { type: 'send'; stream: number; value: GraphRef }
@@ -750,6 +777,11 @@ interface Graph {
   lists: GraphRef[][];
   plugins: number[];
   steps: GraphStep[];
+  // The data of each wrapping plugin value: a list, a stream or an earlier
+  // such value.
+  wraps?: GraphRef[];
+  // Lists that are filled after those values exist. A plugin gets each one.
+  outer?: GraphRef[][];
 }
 
 const GRAPH_REF: fc.Arbitrary<GraphRef> = fc.oneof(
@@ -781,6 +813,30 @@ function createGraph(streams: fc.Arbitrary<number>, sends: number): fc.Arbitrary
     ),
   });
 }
+
+const WRAP_REF: fc.Arbitrary<GraphRef> = fc.oneof(
+  { arbitrary: fc.record({ kind: fc.constant<'wrap'>('wrap'), index: fc.nat(3) }), weight: 3 },
+  GRAPH_REF,
+);
+
+// A graph whose plugins also get what nested plugins built from its lists.
+const WRAP_GRAPH: fc.Arbitrary<Graph> = fc
+  .record({
+    graph: createGraph(fc.nat(2), 0),
+    wraps: fc.array(WRAP_REF, { minLength: 1, maxLength: 4 }),
+    outer: fc.array(fc.array(WRAP_REF, { minLength: 1, maxLength: 5 }), {
+      minLength: 1,
+      maxLength: 3,
+    }),
+    steps: fc.array(
+      fc.oneof(
+        fc.record({ type: fc.constant<'send'>('send'), stream: fc.nat(2), value: WRAP_REF }),
+        fc.record({ type: fc.constant<'plugin'>('plugin'), list: fc.nat(7) }),
+      ),
+      { maxLength: 6 },
+    ),
+  })
+  .map(({ graph, wraps, outer, steps }) => ({ ...graph, wraps, outer, steps }));
 
 // Mostly lists and streams, and one string that comes late. Until it does
 // there is nothing to read, so the count has readers that wait.
@@ -824,6 +880,8 @@ const LATE_GRAPH: fc.Arbitrary<Graph> = fc
 function buildGraph(graph: Graph): Uint8Array[] {
   const w = new Writer();
   const tag = w.string('test/read');
+  const listTag = w.string('test/list');
+  const wraps: number[] = [];
   const strings: number[] = [];
   for (let i = 0; i < graph.strings.length; i++) {
     strings.push(w.string(String.fromCodePoint(97 + i).repeat(graph.strings[i])));
@@ -849,6 +907,9 @@ function buildGraph(graph: Graph): Uint8Array[] {
     if (ref.kind === 'list') {
       return lists[ref.index % lists.length];
     }
+    if (ref.kind === 'wrap' && wraps.length > 0) {
+      return wraps[ref.index % wraps.length];
+    }
     return strings[ref.index % strings.length];
   }
   for (let i = 0; i < graph.lists.length; i++) {
@@ -861,6 +922,22 @@ function buildGraph(graph: Graph): Uint8Array[] {
   }
   for (const list of graph.plugins) {
     w.node(PLUGIN, w.id(), tag, lists[list % lists.length]);
+  }
+  // Values of a plugin that hands on its data in a list, and readers of lists
+  // that name those values.
+  for (const ref of graph.wraps ?? []) {
+    const data = resolve(ref.kind === 'string' ? createList(ref.index) : ref);
+    const id = w.id();
+    w.node(PLUGIN, id, listTag, data);
+    wraps.push(id);
+  }
+  for (const items of graph.outer ?? []) {
+    const id = w.id();
+    w.node(ARRAY, id, items.length);
+    for (let k = 0; k < items.length; k++) {
+      w.node(ARRAY_ASSIGN, id, k, resolve(items[k]));
+    }
+    w.node(PENDING, id, items.length).node(PLUGIN, w.id(), tag, id);
   }
   const cuts = [w.bytes().length];
   for (const step of graph.steps) {
@@ -1011,7 +1088,7 @@ async function readGraph(graph: Graph): Promise<GraphResult> {
   await binary
     .deserialize({
       refs,
-      plugins: [ReadPlugin],
+      plugins: [ReadPlugin, ListPlugin],
       async read() {
         await waitForTasks();
         return chunks.shift();
@@ -1066,6 +1143,24 @@ describe('bytes that binary plugins get again', () => {
     async () => {
       await fc.assert(
         fc.asyncProperty(createGraph(fc.integer({ min: 1, max: 3 }), 10), async (graph) => {
+          const { reader, refs, errors } = await readGraph(graph);
+          if (hasError(errors, SerovalBinaryWorkLimitError) || reader.steps > MAX_READER_STEPS) {
+            return;
+          }
+          expect(errors).toEqual([]);
+          expect(countGraphBytes(refs)).toBeGreaterThanOrEqual(reader.read - reader.first);
+        }),
+        FUZZ_PARAMETERS,
+      );
+    },
+  );
+
+  it(
+    'count no less than a reader reads again through what nested plugins built',
+    { timeout: 600_000 },
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(WRAP_GRAPH, async (graph) => {
           const { reader, refs, errors } = await readGraph(graph);
           if (hasError(errors, SerovalBinaryWorkLimitError) || reader.steps > MAX_READER_STEPS) {
             return;
@@ -1587,7 +1682,7 @@ describe('bytes that binary plugins get again', () => {
 
   it('stay within the limit however plugin values share them', { timeout: 120_000 }, async () => {
     await fc.assert(
-      fc.asyncProperty(sharingArbitrary.filter(isMeasured), async (sharing) => {
+      fc.asyncProperty(sharingArbitrary, async (sharing) => {
         const { chunks, length } = buildPayload(sharing);
         const { received, limited } = await measureReceived(chunks);
         // One promise that every plugin value holds passes the limit at once.
@@ -1609,7 +1704,7 @@ describe('bytes that binary plugins get again', () => {
       sharedSource: true,
       sharedPayload: false,
       timing: 'early',
-      nested: false,
+      nested: 'no',
     });
     const { received } = await measureReceived(chunks);
     expect(received).toBeLessThanOrEqual(
